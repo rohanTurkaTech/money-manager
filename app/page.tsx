@@ -449,7 +449,7 @@ export default function HomePage() {
           <div>
             <h1 className="mm-title">Money Manager</h1>
             <p className="mm-subtitle">
-              Offline static app • Stored in browser storage • Backup & sync via JSON
+             Connected to Local MongoDB • Full Stack App
             </p>
           </div>
           <div className="mm-actions">
