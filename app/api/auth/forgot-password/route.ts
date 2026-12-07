@@ -18,7 +18,7 @@ export async function POST(req: Request) {
  user.resetOtpExpiry = new Date(Date.now() + 10 * 60 * 1000);
  await user.save();
 
-  //  await sendOtpEmail(email, otp);
+   await sendOtpEmail(email, otp);
  // Send email via AWS SES
 // await sendOtpEmail(email, otp);
 console.log("====== YOUR OTP IS:", otp, "======");
