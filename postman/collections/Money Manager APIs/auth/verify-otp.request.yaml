@@ -1,0 +1,11 @@
+$kind: http-request
+url: "{{local_url}}/api/auth/verify-otp"
+method: POST
+body:
+  type: json
+  content: |
+    {
+      "email": "postman@turka.tech",
+      "otp": "167050"
+    }
+order: 4000

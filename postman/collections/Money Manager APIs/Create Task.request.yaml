@@ -1,0 +1,8 @@
+$kind: http-request
+url: "{{local_url}}/api/tasks"
+method: POST
+body:
+  type: json
+  content: |
+    {"title": "Finish Node CRUD practice", "notes": "Created using POST request", "completed": false}
+order: 2000

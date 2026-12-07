@@ -1,0 +1,7 @@
+$kind: http-request
+url: "{{local_url}}/api/tasks/6b163fcae8cb9ae5360bc89b"
+method: PUT
+body:
+  type: json
+  content: '{"title": "Updated Task", "completed": true}'
+order: 3000
