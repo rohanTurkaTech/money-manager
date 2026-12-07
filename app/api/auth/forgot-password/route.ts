@@ -19,11 +19,7 @@ export async function POST(req: Request) {
  await user.save();
 
    await sendOtpEmail(email, otp);
- // Send email via AWS SES
-// await sendOtpEmail(email, otp);
-console.log("====== YOUR OTP IS:", otp, "======");
-
-
+   
  return NextResponse.json({ message: "OTP sent to your email" }, { status: 200 });
  } catch (error) {
  console.error("FORGOT PASSWORD ERROR:", error);
