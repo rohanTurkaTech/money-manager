@@ -19,7 +19,7 @@ export async function POST(req: Request) {
  await user.save();
 
    await sendOtpEmail(email, otp);
-   
+
  return NextResponse.json({ message: "OTP sent to your email" }, { status: 200 });
  } catch (error) {
  console.error("FORGOT PASSWORD ERROR:", error);
