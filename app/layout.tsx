@@ -1,21 +1,26 @@
 import "./globals.css";
-import type { Metadata } from "next";
-import "./globals.css";
+import { Plus_Jakarta_Sans } from "next/font/google";
 
-export const metadata: Metadata = {
-  title: "Money Manager",
-  description: "Offline static money manager in Next.js",
-  manifest: "/manifest.json",
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+});
+
+export const metadata = {
+  title: "Money Manager | Smart Finance Tracker",
+  description: "Track your income and expenses effortlessly",
 };
 
 export default function RootLayout({
   children,
-}: Readonly<{
+}: {
   children: React.ReactNode;
-}>) {
+}) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body className={`${jakarta.className} bg-slate-50 text-slate-900 antialiased`}>
+        {children}
+      </body>
     </html>
   );
 }
