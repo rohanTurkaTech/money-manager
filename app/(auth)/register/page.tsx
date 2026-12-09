@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 export default function RegisterPage() {
@@ -52,56 +51,63 @@ export default function RegisterPage() {
 
   return (
     <div>
-      <h2 className="text-xl font-semibold text-center mb-6">Create an Account</h2>
       {error && (
-        <div className="mb-4 p-3 bg-red-500/10 border border-red-500/50 rounded-lg text-red-400 text-sm text-center">
+        <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs text-center font-semibold">
           {error}
         </div>
       )}
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-sm text-gray-400 mb-1">Full Name</label>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500 mb-1.5">
+            Full Name
+          </label>
           <input
             type="text"
             required
             placeholder="Rohan Kumar"
-            className="w-full px-4 py-2.5 bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:border-emerald-500"
+            className="w-full px-4 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 transition"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
           />
         </div>
 
         <div>
-          <label className="block text-sm text-gray-400 mb-1">Email Address</label>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500 mb-1.5">
+            Email Address
+          </label>
           <input
             type="email"
             required
             placeholder="rohan@example.com"
-            className="w-full px-4 py-2.5 bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:border-emerald-500"
+            className="w-full px-4 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 transition"
             value={formData.email}
             onChange={(e) => setFormData({ ...formData, email: e.target.value })}
           />
         </div>
 
         <div>
-          <label className="block text-sm text-gray-400 mb-1">Password</label>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500 mb-1.5">
+            Password
+          </label>
           <input
             type="password"
             required
             placeholder="••••••••"
-            className="w-full px-4 py-2.5 bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:border-emerald-500"
+            className="w-full px-4 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 transition"
             value={formData.password}
             onChange={(e) => setFormData({ ...formData, password: e.target.value })}
           />
         </div>
 
         <div>
-          <label className="block text-sm text-gray-400 mb-1">Confirm Password</label>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500 mb-1.5">
+            Confirm Password
+          </label>
           <input
             type="password"
             required
             placeholder="••••••••"
-            className="w-full px-4 py-2.5 bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:border-emerald-500"
+            className="w-full px-4 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 transition"
             value={formData.confirmPassword}
             onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
           />
@@ -110,18 +116,11 @@ export default function RegisterPage() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold rounded-lg transition disabled:opacity-50"
+          className="w-full py-3 bg-teal-700 hover:bg-teal-800 text-stone-50 text-sm font-semibold rounded-xl shadow-sm transition disabled:opacity-50 cursor-pointer"
         >
-          {loading ? "Creating Account..." : "Register"}
+          {loading ? "Creating Account..." : "Create Account"}
         </button>
       </form>
-
-      <p className="text-sm text-gray-400 text-center mt-6">
-        Already have an account?{" "}
-        <Link href="/login" className="text-emerald-400 hover:underline">
-          Login
-        </Link>
-      </p>
     </div>
   );
 }

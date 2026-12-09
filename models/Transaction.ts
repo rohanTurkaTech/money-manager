@@ -1,17 +1,23 @@
 import mongoose, { Schema, Document } from "mongoose";
 
 export interface ITransaction extends Document {
+  userId: mongoose.Types.ObjectId;
   title: string;
   description?: string;
   amount: number;
   type: "income" | "expense";
   category: string;
   paymentMode: "Cash" | "UPI" | "Card" | "Others";
-  date?: Date;
+  date: Date;
 }
 
 const TransactionSchema = new Schema<ITransaction>(
   {
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
     title: { type: String, required: true },
     description: { type: String },
     amount: { type: Number, required: true },

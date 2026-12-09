@@ -44,26 +44,28 @@ function VerifyOtpForm() {
 
   return (
     <div>
-      <h2 className="text-xl font-semibold text-center mb-2">Verify OTP</h2>
-      <p className="text-sm text-gray-400 text-center mb-6">
-        We sent a 6-digit code to <span className="text-white">{email || "your email"}</span>
+      <h2 className="text-lg font-bold text-stone-800 text-center mb-1">Verify OTP</h2>
+      <p className="text-xs text-stone-500 text-center mb-6">
+        We sent a 6-digit code to <span className="font-semibold text-stone-800">{email || "your email"}</span>
       </p>
 
       {error && (
-        <div className="mb-4 p-3 bg-red-500/10 border border-red-500/50 rounded-lg text-red-400 text-sm text-center">
+        <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs text-center font-semibold">
           {error}
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-sm text-gray-400 mb-1">Enter 6-Digit OTP</label>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500 mb-1.5">
+            6-Digit Verification Code
+          </label>
           <input
             type="text"
             maxLength={6}
             required
             placeholder="123456"
-            className="w-full px-4 py-3 text-center text-2xl tracking-[0.5em] font-mono bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:border-emerald-500"
+            className="w-full px-4 py-3 text-center text-2xl tracking-[0.5em] font-mono bg-stone-100/80 border border-stone-200 rounded-xl text-stone-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 transition"
             value={otp}
             onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
           />
@@ -72,7 +74,7 @@ function VerifyOtpForm() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold rounded-lg transition disabled:opacity-50"
+          className="w-full py-3 bg-teal-700 hover:bg-teal-800 text-stone-50 text-sm font-semibold rounded-xl shadow-sm transition disabled:opacity-50 cursor-pointer"
         >
           {loading ? "Verifying..." : "Verify OTP"}
         </button>
@@ -83,7 +85,7 @@ function VerifyOtpForm() {
 
 export default function VerifyOtpPage() {
   return (
-    <Suspense fallback={<div className="text-center text-gray-400">Loading...</div>}>
+    <Suspense fallback={<div className="text-center text-stone-500 text-xs">Loading...</div>}>
       <VerifyOtpForm />
     </Suspense>
   );

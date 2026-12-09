@@ -49,37 +49,41 @@ function ResetPasswordForm() {
 
   return (
     <div>
-      <h2 className="text-xl font-semibold text-center mb-2">Set New Password</h2>
-      <p className="text-sm text-gray-400 text-center mb-6">
+      <h2 className="text-lg font-bold text-stone-800 text-center mb-1">Set New Password</h2>
+      <p className="text-xs text-stone-500 text-center mb-6">
         Create a strong new password for your account
       </p>
 
       {error && (
-        <div className="mb-4 p-3 bg-red-500/10 border border-red-500/50 rounded-lg text-red-400 text-sm text-center">
+        <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs text-center font-semibold">
           {error}
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-sm text-gray-400 mb-1">New Password</label>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500 mb-1.5">
+            New Password
+          </label>
           <input
             type="password"
             required
             placeholder="••••••••"
-            className="w-full px-4 py-2.5 bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:border-emerald-500"
+            className="w-full px-4 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 transition"
             value={passwords.newPassword}
             onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })}
           />
         </div>
 
         <div>
-          <label className="block text-sm text-gray-400 mb-1">Confirm New Password</label>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500 mb-1.5">
+            Confirm New Password
+          </label>
           <input
             type="password"
             required
             placeholder="••••••••"
-            className="w-full px-4 py-2.5 bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:border-emerald-500"
+            className="w-full px-4 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 transition"
             value={passwords.confirmPassword}
             onChange={(e) => setPasswords({ ...passwords, confirmPassword: e.target.value })}
           />
@@ -88,7 +92,7 @@ function ResetPasswordForm() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 text-gray-950 font-semibold rounded-lg transition disabled:opacity-50"
+          className="w-full py-3 bg-teal-700 hover:bg-teal-800 text-stone-50 text-sm font-semibold rounded-xl shadow-sm transition disabled:opacity-50 cursor-pointer"
         >
           {loading ? "Updating Password..." : "Reset Password"}
         </button>
@@ -99,7 +103,7 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div className="text-center text-gray-400">Loading...</div>}>
+    <Suspense fallback={<div className="text-center text-stone-500 text-xs">Loading...</div>}>
       <ResetPasswordForm />
     </Suspense>
   );
