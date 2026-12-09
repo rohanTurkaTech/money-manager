@@ -1,0 +1,12 @@
+$kind: http-request
+url: "{{local_url}}/api/auth/login"
+method: POST
+body:
+  type: json
+  content: |
+    {
+      "name": "Postman User",
+      "email": "postman@turka.tech",
+      "password": "Password123"
+    }
+order: 2000

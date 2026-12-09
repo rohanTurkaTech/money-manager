@@ -1,0 +1,4 @@
+name: Money Manager Env
+values:
+  - key: local_url
+    value: ''

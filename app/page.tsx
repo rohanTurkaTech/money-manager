@@ -1,633 +1,1118 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Transaction, TransactionType } from "@/types/transaction";
-import {
-  exportTransactionsJson,
-  parseTransactionsJson,
-} from "@/lib/storage";
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 
-const INCOME_CATEGORIES = ["Salary", "Freelance", "Business", "Gift", "Other"];
-const EXPENSE_CATEGORIES = [
-  "Food",
-  "Rent",
-  "Transport",
-  "Bills",
-  "Shopping",
-  "Health",
-  "Other",
-];
-
-function formatINR(amount: number) {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 2,
-  }).format(amount);
+interface Transaction {
+  _id: string;
+  title?: string;
+  description?: string;
+  amount: number;
+  type: "income" | "expense";
+  category?: string;
+  paymentMode?: "Cash" | "UPI" | "Card" | "Others";
+  date?: string;
+  createdAt?: string;
 }
 
-export default function HomePage() {
+interface UserProfile {
+  name: string;
+  email: string;
+}
+
+export default function DashboardPage() {
+  const router = useRouter();
+  const todayStr = new Date().toISOString().split("T")[0];
+
+  const [user, setUser] = useState<UserProfile | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [type, setType] = useState<TransactionType>("expense");
-  const [title, setTitle] = useState("");
-  const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState("Food");
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
-  const [viewFilter, setViewFilter] = useState<"all" | TransactionType>("all");
-  const [message, setMessage] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"all" | "income" | "expense">("all");
+  const [modeFilter, setModeFilter] = useState<string>("All");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [exportRange, setExportRange] = useState<"2d" | "7d" | "30d" | "all" | "custom">("30d");
+  const [exportFrom, setExportFrom] = useState(todayStr);
+  const [exportTo, setExportTo] = useState(todayStr);
 
-  // 1. पेज लोड होते ही MongoDB API से डेटा लाना
+  const [formData, setFormData] = useState({
+    title: "",
+    amount: "",
+    type: "expense" as "income" | "expense",
+    category: "General",
+    paymentMode: "UPI" as "Cash" | "UPI" | "Card" | "Others",
+    date: todayStr,
+  });
+
   useEffect(() => {
-    async function fetchTransactions() {
-      try {
-        const res = await fetch("/api/transactions");
-        if (res.ok) {
-          const data = await res.json();
-          // MongoDB की _id को id में मैप करना
-          const formatted = data.map((item: any) => ({
-            ...item,
-            id: item._id || item.id,
-          }));
-          setTransactions(formatted);
-        }
-      } catch {
-        setMessage("Failed to load transactions from database.");
+    const savedTheme = localStorage.getItem("mm_theme");
+    if (savedTheme === "dark") setDarkMode(true);
+  }, []);
+
+  const toggleDarkMode = () => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      localStorage.setItem("mm_theme", next ? "dark" : "light");
+      return next;
+    });
+  };
+  const fetchUserProfile = async () => {
+    try {
+      const res = await fetch("/api/auth/me");
+      if (res.ok) {
+        const data = await res.json();
+        setUser(data.user);
       }
+    } catch (error) {
+      console.error("Error fetching profile:", error);
     }
+  };
+
+  const fetchTransactions = async () => {
+    try {
+      const res = await fetch("/api/transactions");
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setTransactions(data);
+      }
+    } catch (error) {
+      console.error("Error fetching transactions:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchUserProfile();
     fetchTransactions();
   }, []);
 
-  function handleTypeChange(nextType: TransactionType) {
-    setType(nextType);
-    setCategory(nextType === "income" ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
-  }
+  const resetForm = () => {
+    setEditingId(null);
+    setFormData({
+      title: "",
+      amount: "",
+      type: "expense",
+      category: "General",
+      paymentMode: "UPI",
+      date: todayStr,
+    });
+  };
 
-  const totals = useMemo(() => {
-    let income = 0;
-    let expense = 0;
-
-    for (const item of transactions) {
-      if (item.type === "income") {
-        income += item.amount;
-      } else {
-        expense += item.amount;
-      }
-    }
-
-    return {
-      income,
-      expense,
-      balance: income - expense,
-    };
-  }, [transactions]);
-
-  const filteredList = useMemo(() => {
-    const sorted = [...transactions].sort((a, b) => b.date.localeCompare(a.date));
-    if (viewFilter === "all") return sorted;
-    return sorted.filter((item) => item.type === viewFilter);
-  }, [transactions, viewFilter]);
-
-  // 2. नई एंट्री सीधे MongoDB में Save करना
-  async function handleAdd(e: React.FormEvent) {
+  const handleSubmitTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number(amount);
-    if (!title.trim() || !Number.isFinite(num) || num <= 0) {
-      setMessage("Please enter a valid title and an amount greater than 0.");
-      return;
-    }
+    if (!formData.title || !formData.amount) return;
 
+    setSubmitting(true);
     try {
-      const res = await fetch("/api/transactions", {
-        method: "POST",
+      const url = editingId ? `/api/transactions/${editingId}` : "/api/transactions";
+      const method = editingId ? "PUT" : "POST";
+
+      const res = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: title.trim(),
-          amount: num,
-          type,
-          category,
-          date,
+          title: formData.title,
+          description: formData.title,
+          amount: Number(formData.amount),
+          type: formData.type,
+          category: formData.category,
+          paymentMode: formData.paymentMode,
+          date: formData.date,
         }),
       });
 
-      if (!res.ok) throw new Error("Failed");
-
-      const created = await res.json();
-      const newEntry: Transaction = {
-        ...created,
-        id: created._id || created.id,
-      };
-
-      setTransactions((prev) => [newEntry, ...prev]);
-      setTitle("");
-      setAmount("");
-      setMessage(
-        type === "income"
-          ? `Added ${formatINR(num)} to Income (Saved to MongoDB).`
-          : `Added ${formatINR(num)} to Expense (Saved to MongoDB).`
-      );
-    } catch {
-      setMessage("Error saving transaction to MongoDB.");
-    }
-  }
-
-  // 3. MongoDB से एंट्री Delete करना
-  async function handleDelete(id: string) {
-    try {
-      const res = await fetch(`/api/transactions/${id}`, {
-        method: "DELETE",
-      });
       if (res.ok) {
-        setTransactions((prev) => prev.filter((item) => item.id !== id));
-        setMessage("Entry deleted from MongoDB.");
+        resetForm();
+        fetchTransactions();
       }
-    } catch {
-      setMessage("Failed to delete entry.");
-    }
-  }
-
-  function handleExport() {
-    const json = exportTransactionsJson(transactions);
-    const blob = new Blob([json], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `money-manager-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setMessage("Backup JSON downloaded.");
-  }
-
-  async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const loaded = parseTransactionsJson(text);
-      setTransactions(loaded);
-      setMessage(`Imported ${loaded.length} entries from "${file.name}".`);
-    } catch {
-      setMessage("Invalid JSON backup file. Please choose a valid export file.");
+    } catch (error) {
+      console.error("Error saving transaction:", error);
     } finally {
-      e.target.value = "";
+      setSubmitting(false);
     }
-  }
+  };
 
-  const categoryOptions = type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const handleEditClick = (item: Transaction) => {
+    const itemDate = item.date || item.createdAt || todayStr;
+    setEditingId(item._id);
+    setFormData({
+      title: item.title || item.description || "",
+      amount: String(item.amount),
+      type: item.type,
+      category: item.category || "General",
+      paymentMode: item.paymentMode || "UPI",
+      date: new Date(itemDate).toISOString().split("T")[0],
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      const res = await fetch(`/api/transactions/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        setTransactions((prev) => prev.filter((item) => item._id !== id));
+        if (editingId === id) resetForm();
+      }
+    } catch (error) {
+      console.error("Error deleting transaction:", error);
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  };
+
+  const handleDownloadCSV = () => {
+    const now = new Date();
+    const listToExport = transactions.filter((t) => {
+      const txDate = new Date(t.date || t.createdAt || todayStr);
+      const txDateStr = txDate.toISOString().split("T")[0];
+
+      if (exportRange === "2d") {
+        const d = new Date(now);
+        d.setDate(now.getDate() - 2);
+        return txDate >= d;
+      }
+      if (exportRange === "7d") {
+        const d = new Date(now);
+        d.setDate(now.getDate() - 7);
+        return txDate >= d;
+      }
+      if (exportRange === "30d") {
+        const d = new Date(now);
+        d.setDate(now.getDate() - 30);
+        return txDate >= d;
+      }
+      if (exportRange === "custom") {
+        return txDateStr >= exportFrom && txDateStr <= exportTo;
+      }
+      return true;
+    });
+
+    if (listToExport.length === 0) {
+      alert("Is date range mein koi transaction nahi mili!");
+      return;
+    }
+
+    const headers = ["Date", "Title", "Category", "Payment Mode", "Type", "Amount (INR)"];
+    const rows = listToExport.map((t) => {
+      const d = new Date(t.date || t.createdAt || todayStr).toLocaleDateString("en-IN");
+      const title = `"${(t.title || t.description || "").replace(/"/g, '""')}"`;
+      return [d, title, t.category || "General", t.paymentMode || "UPI", t.type, t.amount].join(",");
+    });
+
+    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows].join("\n");
+    const link = document.createElement("a");
+    link.href = encodeURI(csvContent);
+    link.download = `statement-${exportRange}-${todayStr}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setSidebarOpen(false);
+  };
+
+  const filteredTransactions = transactions.filter((t) => {
+    const matchesType = filter === "all" ? true : t.type === filter;
+    const matchesMode =
+      modeFilter === "All" ? true : (t.paymentMode || "UPI") === modeFilter;
+    const text = `${t.title || ""} ${t.category || ""} ${t.paymentMode || ""}`.toLowerCase();
+    const matchesSearch = text.includes(searchQuery.toLowerCase());
+    return matchesType && matchesMode && matchesSearch;
+  });
+
+  const totalIncome = transactions
+    .filter((t) => t.type === "income")
+    .reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
+
+  const totalExpense = transactions
+    .filter((t) => t.type === "expense")
+    .reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
+
+  const totalBalance = totalIncome - totalExpense;
+
+  const getModeTotal = (mode: string) =>
+    transactions
+      .filter((t) => t.type === "expense" && (t.paymentMode || "UPI") === mode)
+      .reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
 
   return (
-    <div className="mm-page">
-      <style>{`
-        .mm-page {
-          min-height: 100vh;
-          background: #0b1020;
-          color: #f1f5f9;
-          font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-          padding: 32px 16px;
-        }
-        .mm-container {
-          max-width: 900px;
-          margin: 0 auto;
-          display: flex;
-          flex-direction: column;
-          gap: 20px;
-        }
-        .mm-card {
-          background: #131b2e;
-          border: 1px solid #24304d;
-          border-radius: 16px;
-          padding: 20px;
-          box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
-        }
-        .mm-header {
-          display: flex;
-          flex-wrap: wrap;
-          justify-content: space-between;
-          align-items: center;
-          gap: 16px;
-        }
-        .mm-title {
-          margin: 0;
-          font-size: 24px;
-          font-weight: 700;
-          color: #ffffff;
-        }
-        .mm-subtitle {
-          margin: 4px 0 0;
-          font-size: 13px;
-          color: #94a3b8;
-        }
-        .mm-actions {
-          display: flex;
-          gap: 10px;
-          flex-wrap: wrap;
-        }
-        .mm-btn {
-          border: 1px solid #334155;
-          background: #1e293b;
-          color: #f8fafc;
-          padding: 9px 14px;
-          border-radius: 10px;
-          font-size: 13px;
-          font-weight: 600;
-          cursor: pointer;
-          transition: all 0.15s ease;
-        }
-        .mm-btn:hover {
-          background: #2b3a52;
-        }
-        .mm-btn-primary {
-          background: #4f46e5;
-          border-color: #6366f1;
-          color: #ffffff;
-        }
-        .mm-btn-primary:hover {
-          background: #4338ca;
-        }
-        .mm-banner {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 12px;
-          background: rgba(79, 70, 229, 0.15);
-          border: 1px solid rgba(129, 140, 248, 0.4);
-          color: #e0e7ff;
-          padding: 12px 16px;
-          border-radius: 12px;
-          font-size: 13px;
-        }
-        .mm-grid-3 {
-          display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-          gap: 14px;
-        }
-        .mm-kpi-label {
-          font-size: 12px;
-          text-transform: uppercase;
-          letter-spacing: 0.05em;
-          color: #94a3b8;
-          margin: 0 0 8px;
-          font-weight: 600;
-        }
-        .mm-kpi-value {
-          font-size: 26px;
-          font-weight: 700;
-          margin: 0;
-        }
-        .mm-kpi-hint {
-          font-size: 12px;
-          color: #64748b;
-          margin: 6px 0 0;
-        }
-        .mm-income-text {
-          color: #34d399;
-        }
-        .mm-expense-text {
-          color: #fb7185;
-        }
-        .mm-section-title {
-          margin: 0 0 14px;
-          font-size: 17px;
-          font-weight: 700;
-          color: #ffffff;
-        }
-        .mm-type-toggle {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 10px;
-          margin-bottom: 14px;
-        }
-        .mm-type-btn {
-          padding: 11px 14px;
-          border-radius: 10px;
-          border: 1px solid #334155;
-          background: #0d1324;
-          color: #cbd5e1;
-          font-size: 13px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-        .mm-type-income-active {
-          background: rgba(16, 185, 129, 0.16);
-          border-color: #34d399;
-          color: #6ee7b7;
-        }
-        .mm-type-expense-active {
-          background: rgba(244, 63, 94, 0.16);
-          border-color: #fb7185;
-          color: #fda4af;
-        }
-        .mm-form-grid {
-          display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-          gap: 12px;
-          margin-bottom: 14px;
-        }
-        .mm-input,
-        .mm-select {
-          width: 100%;
-          box-sizing: border-box;
-          background: #0d1324;
-          color: #f8fafc;
-          border: 1px solid #334155;
-          border-radius: 10px;
-          padding: 10px 12px;
-          font-size: 14px;
-          outline: none;
-        }
-        .mm-input:focus,
-        .mm-select:focus {
-          border-color: #6366f1;
-        }
-        .mm-submit {
-          width: 100%;
-          padding: 12px;
-          border-radius: 10px;
-          border: none;
-          background: #4f46e5;
-          color: #ffffff;
-          font-size: 14px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-        .mm-submit:hover {
-          background: #4338ca;
-        }
-        .mm-list-header {
-          display: flex;
-          flex-wrap: wrap;
-          justify-content: space-between;
-          align-items: center;
-          gap: 12px;
-          margin-bottom: 14px;
-        }
-        .mm-tabs {
-          display: flex;
-          gap: 6px;
-          background: #0d1324;
-          padding: 4px;
-          border-radius: 10px;
-          border: 1px solid #24304d;
-        }
-        .mm-tab {
-          border: none;
-          background: transparent;
-          color: #94a3b8;
-          padding: 6px 12px;
-          border-radius: 7px;
-          font-size: 12px;
-          font-weight: 600;
-          text-transform: capitalize;
-          cursor: pointer;
-        }
-        .mm-tab-active {
-          background: #4f46e5;
-          color: #ffffff;
-        }
-        .mm-list {
-          list-style: none;
-          margin: 0;
-          padding: 0;
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-        }
-        .mm-item {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 12px;
-          background: #0d1324;
-          border: 1px solid #1e293b;
-          border-radius: 12px;
-          padding: 12px 14px;
-        }
-        .mm-item-title {
-          margin: 0;
-          font-size: 14px;
-          font-weight: 600;
-          color: #ffffff;
-        }
-        .mm-item-meta {
-          margin: 3px 0 0;
-          font-size: 12px;
-          color: #94a3b8;
-        }
-        .mm-item-right {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-        }
-        .mm-item-amount {
-          font-size: 14px;
-          font-weight: 700;
-        }
-        .mm-del-btn {
-          border: 1px solid rgba(251, 113, 133, 0.35);
-          background: rgba(244, 63, 94, 0.1);
-          color: #fda4af;
-          padding: 5px 10px;
-          border-radius: 8px;
-          font-size: 12px;
-          cursor: pointer;
-        }
-        .mm-del-btn:hover {
-          background: rgba(244, 63, 94, 0.22);
-        }
-        .mm-empty {
-          text-align: center;
-          color: #94a3b8;
-          font-size: 13px;
-          padding: 24px 12px;
-        }
-      `}</style>
+    <div
+      className={
+        "min-h-screen flex flex-col md:flex-row transition-colors duration-200 " +
+        (darkMode ? "bg-slate-950 text-slate-100" : "bg-[#F3F4F1] text-stone-800")
+      }
+    >
+      {/* Mobile Overlay */}
+      {sidebarOpen && (
+        <div
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 bg-black/40 backdrop-blur-xs z-20 md:hidden"
+        />
+      )}
 
-      <div className="mm-container">
-        <header className="mm-card mm-header">
-          <div>
-            <h1 className="mm-title">Money Manager</h1>
-            <p className="mm-subtitle">
-             Connected to Local MongoDB • Full Stack App
-            </p>
+      {/* Left Collapsible Sidebar */}
+      <aside
+        className={
+          "fixed md:sticky top-0 left-0 z-30 h-screen border-r flex flex-col justify-between overflow-y-auto transition-all duration-200 " +
+          (darkMode
+            ? "bg-slate-900 border-slate-800 "
+            : "bg-[#FAF9F6] border-stone-200/80 ") +
+          (sidebarCollapsed ? "md:w-20 p-3 " : "w-72 p-5 ") +
+          (sidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0")
+        }
+      >
+        <div className="space-y-5">
+          {/* Brand Logo + Collapse/Expand Toggle */}
+          <div
+            className={
+              "flex items-center pb-2 " +
+              (sidebarCollapsed ? "justify-center flex-col gap-2.5" : "justify-between")
+            }
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-teal-700 text-white font-bold text-lg flex items-center justify-center shadow-sm shrink-0">
+                ₹
+              </div>
+              {!sidebarCollapsed && (
+                <div>
+                  <h1
+                    className={
+                      "text-base font-bold tracking-tight leading-none " +
+                      (darkMode ? "text-slate-100" : "text-stone-800")
+                    }
+                  >
+                    Money Manager
+                  </h1>
+                  <p className="text-[11px] text-slate-400 mt-1">Finance Tracker</p>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              title={sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+              className={
+                "hidden md:flex items-center justify-center w-7 h-7 border rounded-lg text-xs transition cursor-pointer " +
+                (darkMode
+                  ? "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300"
+                  : "bg-stone-100 hover:bg-stone-200/80 border-stone-200 text-stone-600")
+              }
+            >
+              {sidebarCollapsed ? "▶" : "◀"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              className="md:hidden p-1.5 text-slate-400 hover:text-slate-200 rounded-lg"
+            >
+              ✕
+            </button>
           </div>
-          <div className="mm-actions">
-            <button type="button" onClick={handleExport} className="mm-btn">
-              Export JSON
+
+          {/* Collapsed Icon Rail */}
+          {sidebarCollapsed ? (
+            <div className="flex flex-col items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={toggleDarkMode}
+                title={darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                className={
+                  "w-11 h-11 rounded-xl border flex items-center justify-center text-base transition cursor-pointer " +
+                  (darkMode
+                    ? "bg-slate-800 hover:bg-slate-700 border-slate-700 text-amber-300"
+                    : "bg-stone-100 hover:bg-stone-200/70 border-stone-200 text-stone-700")
+                }
+              >
+                {darkMode ? "☀️" : "🌙"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(false)}
+                title="Expense by Mode"
+                className={
+                  "w-11 h-11 rounded-xl border flex items-center justify-center text-base transition cursor-pointer " +
+                  (darkMode
+                    ? "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
+                    : "bg-stone-100 hover:bg-teal-50 border-stone-200 text-stone-700")
+                }
+              >
+                💳
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(false)}
+                title="Export CSV Statement"
+                className={
+                  "w-11 h-11 rounded-xl border flex items-center justify-center text-base font-bold transition cursor-pointer " +
+                  (darkMode
+                    ? "bg-slate-800 hover:bg-slate-700 border-slate-700 text-teal-400"
+                    : "bg-stone-100 hover:bg-teal-50 border-stone-200 text-stone-700")
+                }
+              >
+                ⬇
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Dark / Light Theme Switcher */}
+              <button
+                type="button"
+                onClick={toggleDarkMode}
+                className={
+                  "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer " +
+                  (darkMode
+                    ? "bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-800"
+                    : "bg-stone-100/80 border-stone-200/80 text-stone-700 hover:bg-stone-200/60")
+                }
+              >
+                <span>{darkMode ? "☀️ Light Mode" : "🌙 Dark Mode"}</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-md bg-teal-700/15 text-teal-600 font-bold">
+                  {darkMode ? "ON" : "OFF"}
+                </span>
+              </button>
+
+              {/* 2x2 Expense by Mode */}
+              <div
+                className={
+                  "border rounded-2xl p-3.5 " +
+                  (darkMode
+                    ? "bg-slate-800/50 border-slate-800"
+                    : "bg-stone-100/80 border-stone-200/70")
+                }
+              >
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                  Expense by Mode
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["UPI", "Cash", "Card", "Others"] as const).map((m) => (
+                    <div
+                      key={m}
+                      className={
+                        "border rounded-xl px-2.5 py-2 " +
+                        (darkMode
+                          ? "bg-slate-900 border-slate-800"
+                          : "bg-[#FAF9F6] border-stone-200/70")
+                      }
+                    >
+                      <p className="text-[10px] font-medium text-slate-400">{m}</p>
+                      <p
+                        className={
+                          "text-xs font-bold mt-0.5 " +
+                          (darkMode ? "text-slate-100" : "text-stone-800")
+                        }
+                      >
+                        ₹{getModeTotal(m).toLocaleString("en-IN")}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Export Statement (.csv) */}
+              <div
+                className={
+                  "border rounded-2xl p-3.5 space-y-2.5 " +
+                  (darkMode
+                    ? "bg-slate-800/50 border-slate-800"
+                    : "bg-stone-100/80 border-stone-200/70")
+                }
+              >
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Export Statement
+                  </p>
+                  <p className="text-[11px] text-slate-400">Download CSV report</p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      { id: "2d", label: "Last 2 Days" },
+                      { id: "7d", label: "Last 7 Days" },
+                      { id: "30d", label: "Last 1 Month" },
+                      { id: "all", label: "All Time" },
+                      { id: "custom", label: "Custom Date Range" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setExportRange(opt.id)}
+                      className={
+                        "py-1.5 px-2 text-[11px] font-semibold rounded-lg border transition cursor-pointer " +
+                        (opt.id === "custom" ? "col-span-2 " : "") +
+                        (exportRange === opt.id
+                          ? "bg-teal-700 text-white border-teal-700"
+                          : darkMode
+                          ? "bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800"
+                          : "bg-[#FAF9F6] text-stone-600 border-stone-200 hover:bg-stone-200/60")
+                      }
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {exportRange === "custom" && (
+                  <div className="space-y-2 pt-2 border-t border-slate-700/30">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                        From Date
+                      </label>
+                      <input
+                        type="date"
+                        value={exportFrom}
+                        onChange={(e) => setExportFrom(e.target.value)}
+                        className={
+                          "w-full px-2.5 py-1.5 border rounded-lg text-xs " +
+                          (darkMode
+                            ? "bg-slate-900 border-slate-700 text-slate-100"
+                            : "bg-[#FAF9F6] border-stone-200 text-stone-800")
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                        To Date
+                      </label>
+                      <input
+                        type="date"
+                        value={exportTo}
+                        onChange={(e) => setExportTo(e.target.value)}
+                        className={
+                          "w-full px-2.5 py-1.5 border rounded-lg text-xs " +
+                          (darkMode
+                            ? "bg-slate-900 border-slate-700 text-slate-100"
+                            : "bg-[#FAF9F6] border-stone-200 text-stone-800")
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleDownloadCSV}
+                  className="w-full py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl shadow-xs transition cursor-pointer"
+                >
+                  ⬇ Download CSV
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Bottom Profile + Logout (Icon-only when collapsed) */}
+        <div
+          className={
+            "pt-3 mt-4 border-t " +
+            (darkMode ? "border-slate-800 " : "border-stone-200/80 ") +
+            (sidebarCollapsed ? "flex flex-col items-center gap-2.5" : "space-y-2")
+          }
+        >
+          {user &&
+            (sidebarCollapsed ? (
+              <div
+                title={`${user.name} (${user.email})`}
+                className="w-10 h-10 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center uppercase cursor-default"
+              >
+                {user.name?.charAt(0) || "U"}
+              </div>
+            ) : (
+              <div
+                className={
+                  "flex items-center gap-2.5 p-2.5 border rounded-xl " +
+                  (darkMode
+                    ? "bg-slate-800/70 border-slate-700"
+                    : "bg-stone-100/90 border-stone-200/70")
+                }
+              >
+                <div className="w-8 h-8 rounded-lg bg-teal-700 text-white font-bold text-xs flex items-center justify-center uppercase shrink-0">
+                  {user.name?.charAt(0) || "U"}
+                </div>
+                <div className="min-w-0">
+                  <p
+                    className={
+                      "text-xs font-bold truncate " +
+                      (darkMode ? "text-slate-100" : "text-stone-800")
+                    }
+                  >
+                    {user.name}
+                  </p>
+                  <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+                </div>
+              </div>
+            ))}
+
+          <button
+            onClick={handleLogout}
+            title="Logout Account"
+            className={
+              (sidebarCollapsed
+                ? "w-10 h-10 flex items-center justify-center text-sm font-bold "
+                : "w-full py-2 text-xs font-semibold ") +
+              "border rounded-xl transition cursor-pointer " +
+              (darkMode
+                ? "bg-slate-800 hover:bg-rose-950/60 text-slate-300 hover:text-rose-400 border-slate-700"
+                : "bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border-stone-200")
+            }
+          >
+            {sidebarCollapsed ? "⎋" : "Logout Account"}
+          </button>
+        </div>
+      </aside>
+
+      {/* Right Main Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Slim Mobile Top Bar */}
+        <header
+          className={
+            "md:hidden sticky top-0 z-10 backdrop-blur-md border-b px-4 h-14 flex items-center justify-between " +
+            (darkMode
+              ? "bg-slate-900/90 border-slate-800"
+              : "bg-[#FAF9F6]/90 border-stone-200/80")
+          }
+        >
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-teal-700 text-white font-bold flex items-center justify-center">
+              ₹
+            </div>
+            <span
+              className={
+                "font-bold text-sm " +
+                (darkMode ? "text-slate-100" : "text-stone-800")
+              }
+            >
+              Money Manager
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              className={
+                "p-2 border rounded-lg text-xs " +
+                (darkMode
+                  ? "bg-slate-800 border-slate-700 text-amber-300"
+                  : "bg-stone-100 border-stone-200 text-stone-700")
+              }
+            >
+              {darkMode ? "☀️" : "🌙"}
             </button>
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="mm-btn mm-btn-primary"
+              onClick={() => setSidebarOpen(true)}
+              className={
+                "p-2 border rounded-lg text-sm font-bold " +
+                (darkMode
+                  ? "bg-slate-800 border-slate-700 text-slate-200"
+                  : "bg-stone-100 border-stone-200 text-stone-700")
+              }
             >
-              Import JSON
+              ☰
             </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json"
-              onChange={handleImport}
-              style={{ display: "none" }}
-            />
           </div>
         </header>
-
-        {message && (
-          <div className="mm-banner">
-            <span>{message}</span>
-            <button
-              type="button"
-              onClick={() => setMessage(null)}
-              className="mm-btn"
-              style={{ padding: "4px 10px", fontSize: "12px" }}
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        <section className="mm-grid-3">
-          <div className="mm-card">
-            <p className="mm-kpi-label">Net Balance</p>
-            <p className="mm-kpi-value">{formatINR(totals.balance)}</p>
-            <p className="mm-kpi-hint">Total Income minus Total Expense</p>
-          </div>
-
-          <div className="mm-card">
-            <p className="mm-kpi-label mm-income-text">Total Income (+)</p>
-            <p className="mm-kpi-value mm-income-text">+{formatINR(totals.income)}</p>
-            <p className="mm-kpi-hint">Money received</p>
-          </div>
-
-          <div className="mm-card">
-            <p className="mm-kpi-label mm-expense-text">Total Expense (-)</p>
-            <p className="mm-kpi-value mm-expense-text">-{formatINR(totals.expense)}</p>
-            <p className="mm-kpi-hint">Money spent</p>
-          </div>
-        </section>
-
-        <form onSubmit={handleAdd} className="mm-card">
-          <h2 className="mm-section-title">Add Income or Expense</h2>
-
-          <div className="mm-type-toggle">
-            <button
-              type="button"
-              onClick={() => handleTypeChange("income")}
-              className={`mm-type-btn ${
-                type === "income" ? "mm-type-income-active" : ""
-              }`}
-            >
-              + Income (Money In)
-            </button>
-            <button
-              type="button"
-              onClick={() => handleTypeChange("expense")}
-              className={`mm-type-btn ${
-                type === "expense" ? "mm-type-expense-active" : ""
-              }`}
-            >
-              - Expense (Money Out)
-            </button>
-          </div>
-
-          <div className="mm-form-grid">
-            <input
-              type="text"
-              placeholder={
-                type === "income" ? "e.g., Salary or Bonus" : "e.g., Food, Rent, Travel"
+        {/* Main Content Container */}
+        <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+          {/* 3 Summary Cards */}
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
+            <div
+              className={
+                "border rounded-2xl p-5 " +
+                (darkMode
+                  ? "bg-slate-900 border-slate-800"
+                  : "bg-[#FAF9F6] border-stone-200/80")
               }
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="mm-input"
-            />
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              placeholder="Amount in ₹"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="mm-input"
-            />
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="mm-select"
             >
-              {categoryOptions.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="mm-input"
-            />
-          </div>
-
-          <button type="submit" className="mm-submit">
-            {type === "income" ? "Save Income (+)" : "Save Expense (-)"}
-          </button>
-        </form>
-
-        <section className="mm-card">
-          <div className="mm-list-header">
-            <h2 className="mm-section-title" style={{ margin: 0 }}>
-              Your Entries ({filteredList.length})
-            </h2>
-            <div className="mm-tabs">
-              {(["all", "income", "expense"] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setViewFilter(tab)}
-                  className={`mm-tab ${viewFilter === tab ? "mm-tab-active" : ""}`}
-                >
-                  {tab}
-                </button>
-              ))}
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Total Balance
+              </p>
+              <h2
+                className={
+                  "text-2xl sm:text-3xl font-bold mt-2 tracking-tight " +
+                  (totalBalance >= 0
+                    ? darkMode
+                      ? "text-slate-100"
+                      : "text-stone-800"
+                    : "text-rose-600")
+                }
+              >
+                ₹{totalBalance.toLocaleString("en-IN")}
+              </h2>
+              <p className="text-xs text-slate-400 mt-1.5">Available net funds</p>
             </div>
-          </div>
 
-          {filteredList.length === 0 ? (
-            <p className="mm-empty">No entries found for this filter.</p>
-          ) : (
-            <ul className="mm-list">
-              {filteredList.map((item) => (
-                <li key={item.id} className="mm-item">
+            <div
+              className={
+                "border rounded-2xl p-5 " +
+                (darkMode
+                  ? "bg-slate-900 border-slate-800"
+                  : "bg-[#FAF9F6] border-stone-200/80")
+              }
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Total Income
+                </p>
+                <span
+                  className={
+                    "px-2 py-0.5 text-[11px] font-semibold border rounded-lg " +
+                    (darkMode
+                      ? "bg-teal-950/60 text-teal-400 border-teal-800/60"
+                      : "bg-teal-50 text-teal-800 border-teal-200/60")
+                  }
+                >
+                  + Credit
+                </span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-teal-600 mt-2 tracking-tight">
+                ₹{totalIncome.toLocaleString("en-IN")}
+              </h2>
+              <p className="text-xs text-slate-400 mt-1.5">Total earnings recorded</p>
+            </div>
+
+            <div
+              className={
+                "border rounded-2xl p-5 " +
+                (darkMode
+                  ? "bg-slate-900 border-slate-800"
+                  : "bg-[#FAF9F6] border-stone-200/80")
+              }
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Total Expense
+                </p>
+                <span
+                  className={
+                    "px-2 py-0.5 text-[11px] font-semibold border rounded-lg " +
+                    (darkMode
+                      ? "bg-rose-950/60 text-rose-400 border-rose-800/60"
+                      : "bg-rose-50 text-rose-700 border-rose-200/60")
+                  }
+                >
+                  - Debit
+                </span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-rose-600 mt-2 tracking-tight">
+                ₹{totalExpense.toLocaleString("en-IN")}
+              </h2>
+              <p className="text-xs text-slate-400 mt-1.5">Total spending recorded</p>
+            </div>
+          </section>
+
+          {/* Form + History Grid */}
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left: Add / Edit Transaction Card */}
+            <div
+              className={
+                "lg:col-span-4 border rounded-2xl p-5 sm:p-6 " +
+                (darkMode
+                  ? "bg-slate-900 border-slate-800"
+                  : "bg-[#FAF9F6] border-stone-200/80")
+              }
+            >
+              <div className="flex items-center justify-between mb-4">
+                <h3
+                  className={
+                    "text-base font-bold " +
+                    (darkMode ? "text-slate-100" : "text-stone-800")
+                  }
+                >
+                  {editingId ? "Edit Transaction" : "Add New Transaction"}
+                </h3>
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="text-xs font-semibold text-slate-400 hover:text-slate-200 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+
+              <form onSubmit={handleSubmitTransaction} className="space-y-4">
+                <div
+                  className={
+                    "grid grid-cols-2 gap-1.5 p-1 rounded-xl " +
+                    (darkMode ? "bg-slate-800" : "bg-stone-200/70")
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, type: "expense" })}
+                    className={
+                      "py-2 text-xs font-semibold rounded-lg transition cursor-pointer " +
+                      (formData.type === "expense"
+                        ? darkMode
+                          ? "bg-slate-900 text-rose-400 shadow-sm"
+                          : "bg-[#FAF9F6] text-rose-700 shadow-sm"
+                        : "text-slate-400 hover:text-slate-600")
+                    }
+                  >
+                    Expense
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormData({ ...formData, type: "income" })}
+                    className={
+                      "py-2 text-xs font-semibold rounded-lg transition cursor-pointer " +
+                      (formData.type === "income"
+                        ? darkMode
+                          ? "bg-slate-900 text-teal-400 shadow-sm"
+                          : "bg-[#FAF9F6] text-teal-700 shadow-sm"
+                        : "text-slate-400 hover:text-slate-600")
+                    }
+                  >
+                    Income
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Title / Description
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Grocery, Salary, Rent"
+                    className={
+                      "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
+                      (darkMode
+                        ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
+                        : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
+                    }
+                    value={formData.title}
+                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-4">
                   <div>
-                    <p className="mm-item-title">{item.title}</p>
-                    <p className="mm-item-meta">
-                      {item.type === "income" ? "Income" : "Expense"} • {item.category} •{" "}
-                      {item.date}
-                    </p>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                      Amount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="1"
+                      placeholder="500"
+                      className={
+                        "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
+                        (darkMode
+                          ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
+                          : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
+                      }
+                      value={formData.amount}
+                      onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
+                    />
                   </div>
-                  <div className="mm-item-right">
-                    <span
-                      className={`mm-item-amount ${
-                        item.type === "income" ? "mm-income-text" : "mm-expense-text"
-                      }`}
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                      Date
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={formData.date}
+                      onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                      className={
+                        "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
+                        (darkMode
+                          ? "bg-slate-800/80 border-slate-700 text-slate-100 focus:bg-slate-800"
+                          : "bg-stone-100/80 border-stone-200 text-stone-800 focus:bg-white")
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Category
+                  </label>
+                  <div className="relative">
+                    <select
+                      className={
+                        "appearance-none w-full pl-3.5 pr-9 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition cursor-pointer " +
+                        (darkMode
+                          ? "bg-slate-800/80 border-slate-700 text-slate-100 focus:bg-slate-800"
+                          : "bg-stone-100/80 border-stone-200 text-stone-800 focus:bg-white")
+                      }
+                      value={formData.category}
+                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                     >
-                      {item.type === "income" ? "+" : "-"}
-                      {formatINR(item.amount)}
+                      <option value="General">General</option>
+                      <option value="Food & Dining">Food & Dining</option>
+                      <option value="Travel">Travel</option>
+                      <option value="Bills & Rent">Bills & Rent</option>
+                      <option value="Shopping">Shopping</option>
+                      <option value="Salary">Salary</option>
+                      <option value="Freelance">Freelance</option>
+                      <option value="Others">Others</option>
+                    </select>
+                    <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-slate-400 text-xs">
+                      ▾
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(item.id)}
-                      className="mm-del-btn"
-                    >
-                      Delete
-                    </button>
                   </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Payment Mode
+                  </label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(["UPI", "Cash", "Card", "Others"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, paymentMode: mode })}
+                        className={
+                          "py-2 text-xs font-semibold rounded-xl border transition cursor-pointer " +
+                          (formData.paymentMode === mode
+                            ? "bg-teal-700 text-white border-teal-700 shadow-xs"
+                            : darkMode
+                            ? "bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800"
+                            : "bg-stone-100/80 text-stone-600 border-stone-200 hover:bg-stone-200/70")
+                        }
+                      >
+                        {mode}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full py-3 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold rounded-xl shadow-sm transition disabled:opacity-50 cursor-pointer"
+                >
+                  {submitting
+                    ? "Saving..."
+                    : editingId
+                    ? "Update Transaction"
+                    : "+ Add Transaction"}
+                </button>
+              </form>
+            </div>
+            {/* Right: Transaction History List */}
+            <div
+              className={
+                "lg:col-span-8 border rounded-2xl p-5 sm:p-6 " +
+                (darkMode
+                  ? "bg-slate-900 border-slate-800"
+                  : "bg-[#FAF9F6] border-stone-200/80")
+              }
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div>
+                  <h3
+                    className={
+                      "text-base font-bold " +
+                      (darkMode ? "text-slate-100" : "text-stone-800")
+                    }
+                  >
+                    Recent Transactions
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Showing {filteredTransactions.length} entries
+                  </p>
+                </div>
+
+                <div
+                  className={
+                    "inline-flex p-1 rounded-xl " +
+                    (darkMode ? "bg-slate-800" : "bg-stone-200/70")
+                  }
+                >
+                  {(["all", "income", "expense"] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      onClick={() => setFilter(tab)}
+                      className={
+                        "px-3 py-1.5 text-xs font-semibold capitalize rounded-lg transition cursor-pointer " +
+                        (filter === tab
+                          ? darkMode
+                            ? "bg-slate-900 text-slate-100 shadow-sm"
+                            : "bg-[#FAF9F6] text-stone-800 shadow-sm"
+                          : "text-slate-400 hover:text-slate-600")
+                      }
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Search Bar & Mode Filter */}
+              <div className="flex flex-col sm:flex-row gap-2.5 mb-5">
+                <input
+                  type="text"
+                  placeholder="Search by title, category, or mode..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className={
+                    "flex-1 px-3.5 py-2 border rounded-xl text-xs sm:text-sm focus:outline-none focus:border-teal-600 transition " +
+                    (darkMode
+                      ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
+                      : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
+                  }
+                />
+                <div className="relative shrink-0">
+                  <select
+                    value={modeFilter}
+                    onChange={(e) => setModeFilter(e.target.value)}
+                    className={
+                      "appearance-none w-full sm:w-36 pl-3.5 pr-9 py-2 border rounded-xl text-xs sm:text-sm font-medium focus:outline-none focus:border-teal-600 transition cursor-pointer " +
+                      (darkMode
+                        ? "bg-slate-800/80 border-slate-700 text-slate-200 focus:bg-slate-800"
+                        : "bg-stone-100/80 border-stone-200 text-stone-700 focus:bg-white")
+                    }
+                  >
+                    <option value="All">All Modes</option>
+                    <option value="UPI">UPI Only</option>
+                    <option value="Cash">Cash Only</option>
+                    <option value="Card">Card Only</option>
+                    <option value="Others">Others</option>
+                  </select>
+                  <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-400 text-xs">
+                    ▾
+                  </span>
+                </div>
+              </div>
+
+              {loading ? (
+                <div className="py-12 text-center text-sm text-slate-400">
+                  Loading transactions...
+                </div>
+              ) : filteredTransactions.length === 0 ? (
+                <div
+                  className={
+                    "py-12 text-center border-2 border-dashed rounded-xl " +
+                    (darkMode ? "border-slate-800" : "border-stone-200")
+                  }
+                >
+                  <p className="text-sm font-semibold text-slate-500">
+                    No matching transactions
+                  </p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Add an entry or adjust your filters.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {filteredTransactions.map((item) => {
+                    const displayDate = item.date || item.createdAt;
+                    const formattedDate = displayDate
+                      ? new Date(displayDate).toLocaleDateString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })
+                      : "";
+
+                    return (
+                      <div
+                        key={item._id}
+                        className={
+                          "flex items-center justify-between gap-3 p-3.5 sm:p-4 border rounded-xl transition " +
+                          (darkMode
+                            ? "bg-slate-800/50 hover:bg-slate-800/80 border-slate-800"
+                            : "bg-stone-100/70 hover:bg-stone-100 border-stone-200/60")
+                        }
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={
+                              "w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 " +
+                              (item.type === "income"
+                                ? "bg-teal-700/15 text-teal-600"
+                                : "bg-rose-700/15 text-rose-600")
+                            }
+                          >
+                            {item.type === "income" ? "↓" : "↑"}
+                          </div>
+                          <div className="min-w-0">
+                            <p
+                              className={
+                                "text-sm font-semibold truncate " +
+                                (darkMode ? "text-slate-100" : "text-stone-800")
+                              }
+                            >
+                              {item.title || item.description || "Transaction"}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400 mt-1">
+                              <span>{item.category || "General"}</span>
+                              <span>•</span>
+                              <span
+                                className={
+                                  "px-2 py-0.5 text-[11px] font-semibold border rounded-md " +
+                                  (darkMode
+                                    ? "bg-slate-900 border-slate-700 text-slate-300"
+                                    : "bg-white border-stone-200 text-stone-700")
+                                }
+                              >
+                                {item.paymentMode || "UPI"}
+                              </span>
+                              {formattedDate && (
+                                <span className="text-[11px] text-slate-400">
+                                  • {formattedDate}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={
+                              "text-sm sm:text-base font-bold mr-1 " +
+                              (item.type === "income" ? "text-teal-600" : "text-rose-600")
+                            }
+                          >
+                            {item.type === "income" ? "+" : "-"}₹
+                            {Number(item.amount).toLocaleString("en-IN")}
+                          </span>
+
+                          <button
+                            onClick={() => handleEditClick(item)}
+                            title="Edit"
+                            className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-500/10 rounded-lg transition cursor-pointer"
+                          >
+                            ✎
+                          </button>
+
+                          <button
+                            onClick={() => handleDelete(item._id)}
+                            title="Delete"
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        </main>
       </div>
     </div>
   );

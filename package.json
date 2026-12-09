@@ -9,7 +9,10 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@aws-sdk/client-ses": "^3.1185.0",
     "@tailwindcss/postcss": "^4.3.5",
+    "bcryptjs": "^3.0.3",
+    "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.2",
     "next": "^16.5.0",
     "postcss": "^8.5.34",
@@ -18,6 +21,8 @@
     "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "typescript": "7.0.2"
