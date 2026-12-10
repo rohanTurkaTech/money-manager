@@ -75,7 +75,7 @@ export default function ForgotPasswordPage() {
           </label>
           <input
             type="email"
-            placeholder="rohan@turka.tech"
+            placeholder="rahul@gmail.com"
             className={
               "w-full px-4 py-2.5 bg-stone-100/80 border rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none transition " +
               (touched && emailError

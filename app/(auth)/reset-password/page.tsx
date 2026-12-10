@@ -88,7 +88,7 @@ function ResetPasswordForm() {
           <div className="relative">
             <input
               type={showPassword ? "text" : "password"}
-              placeholder="e.g. Rohan@123"
+              placeholder="e.g. Rahul@123"
               className={
                 "w-full pl-4 pr-14 py-2.5 bg-stone-100/80 border rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none transition " +
                 (touched.newPassword && passwordError
