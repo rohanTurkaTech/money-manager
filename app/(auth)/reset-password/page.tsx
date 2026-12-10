@@ -2,24 +2,44 @@
 
 import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { checkPasswordStrength, isStrongPassword } from "@/lib/validators";
 
 function ResetPasswordForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const email = searchParams.get("email") || "";
   const otp = searchParams.get("otp") || "";
+
   const [passwords, setPasswords] = useState({ newPassword: "", confirmPassword: "" });
-  const [error, setError] = useState("");
+  const [touched, setTouched] = useState({ newPassword: false, confirmPassword: false });
+  const [showPassword, setShowPassword] = useState(false);
+  const [serverError, setServerError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const strength = checkPasswordStrength(passwords.newPassword);
+  const passwordError = !passwords.newPassword
+    ? "New password is required"
+    : !isStrongPassword(passwords.newPassword)
+    ? "Password must meet all 4 strength rules below"
+    : "";
+
+  const confirmError = !passwords.confirmPassword
+    ? "Please confirm your new password"
+    : passwords.newPassword !== passwords.confirmPassword
+    ? "Passwords do not match"
+    : "";
+
+  const isFormValid =
+    isStrongPassword(passwords.newPassword) &&
+    passwords.newPassword === passwords.confirmPassword;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
+    setTouched({ newPassword: true, confirmPassword: true });
+    setServerError("");
 
-    if (passwords.newPassword !== passwords.confirmPassword) {
-      setError("Passwords match nahi kar rahe!");
-      return;
-    }
+    // Hard stop: never send weak password to the server
+    if (!isFormValid) return;
 
     setLoading(true);
     try {
@@ -35,13 +55,13 @@ function ResetPasswordForm() {
 
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Password reset failed");
+        setServerError(data.error || "Password reset failed");
         return;
       }
 
       router.push("/login");
     } catch {
-      setError("Something went wrong. Please try again.");
+      setServerError("Network error. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -54,25 +74,57 @@ function ResetPasswordForm() {
         Create a strong new password for your account
       </p>
 
-      {error && (
+      {serverError && (
         <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs text-center font-semibold">
-          {error}
+          {serverError}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500 mb-1.5">
             New Password
           </label>
-          <input
-            type="password"
-            required
-            placeholder="••••••••"
-            className="w-full px-4 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 transition"
-            value={passwords.newPassword}
-            onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })}
-          />
+          <div className="relative">
+            <input
+              type={showPassword ? "text" : "password"}
+              placeholder="e.g. Rohan@123"
+              className={
+                "w-full pl-4 pr-14 py-2.5 bg-stone-100/80 border rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none transition " +
+                (touched.newPassword && passwordError
+                  ? "border-rose-400 focus:border-rose-500"
+                  : "border-stone-200 focus:border-teal-600")
+              }
+              value={passwords.newPassword}
+              onBlur={() => setTouched((p) => ({ ...p, newPassword: true }))}
+              onChange={(e) => {
+                setServerError("");
+                setPasswords({ ...passwords, newPassword: e.target.value });
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-stone-500 hover:text-stone-800 cursor-pointer"
+            >
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </div>
+
+          <div className="mt-2 grid grid-cols-2 gap-1 bg-stone-100/70 border border-stone-200/70 rounded-xl p-2.5 text-[11px]">
+            <p className={strength.minLength ? "text-teal-700 font-semibold" : "text-stone-400"}>
+              {strength.minLength ? "✓" : "○"} 6+ characters
+            </p>
+            <p className={strength.hasLetter ? "text-teal-700 font-semibold" : "text-stone-400"}>
+              {strength.hasLetter ? "✓" : "○"} 1 Letter (A-Z)
+            </p>
+            <p className={strength.hasNumber ? "text-teal-700 font-semibold" : "text-stone-400"}>
+              {strength.hasNumber ? "✓" : "○"} 1 Number (0-9)
+            </p>
+            <p className={strength.hasSpecial ? "text-teal-700 font-semibold" : "text-stone-400"}>
+              {strength.hasSpecial ? "✓" : "○"} 1 Special (@#$)
+            </p>
+          </div>
         </div>
 
         <div>
@@ -80,13 +132,24 @@ function ResetPasswordForm() {
             Confirm New Password
           </label>
           <input
-            type="password"
-            required
-            placeholder="••••••••"
-            className="w-full px-4 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 transition"
+            type={showPassword ? "text" : "password"}
+            placeholder="Re-enter new password"
+            className={
+              "w-full px-4 py-2.5 bg-stone-100/80 border rounded-xl text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none transition " +
+              (touched.confirmPassword && confirmError
+                ? "border-rose-400 focus:border-rose-500"
+                : "border-stone-200 focus:border-teal-600")
+            }
             value={passwords.confirmPassword}
-            onChange={(e) => setPasswords({ ...passwords, confirmPassword: e.target.value })}
+            onBlur={() => setTouched((p) => ({ ...p, confirmPassword: true }))}
+            onChange={(e) => {
+              setServerError("");
+              setPasswords({ ...passwords, confirmPassword: e.target.value });
+            }}
           />
+          {touched.confirmPassword && confirmError && (
+            <p className="text-[11px] font-medium text-rose-600 mt-1">{confirmError}</p>
+          )}
         </div>
 
         <button
