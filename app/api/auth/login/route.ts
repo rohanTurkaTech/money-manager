@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import { isValidEmail, isStrongPassword } from "@/lib/validators";
+import { sendVerificationEmail } from "@/lib/email";
 
 export async function POST(req: Request) {
   try {
@@ -40,11 +42,38 @@ export async function POST(req: Request) {
       );
     }
 
-    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET!, {
-      expiresIn: "7d",
-    });
+    // Block unverified users & auto-resend if the 10-minute link expired
+    if (user.isVerified === false) {
+      const isExpired = !user.verificationTokenExpiry || new Date() > new Date(user.verificationTokenExpiry);
 
-        const response = NextResponse.json({ message: "Login successful" }, { status: 200 });
+      if (isExpired) {
+        const newToken = crypto.randomBytes(32).toString("hex");
+        user.verificationToken = newToken;
+        user.verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
+        await user.save();
+
+        const origin = req.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+        await sendVerificationEmail(user.email, user.name, newToken, origin);
+
+        return NextResponse.json(
+          { error: "Your verification link expired. A new verification link has been sent to your email!" },
+          { status: 403 }
+        );
+      }
+
+      return NextResponse.json(
+        { error: "Email not verified. Please check your inbox and click the verification link first." },
+        { status: 403 }
+      );
+    }
+
+    const token = jwt.sign(
+      { userId: user._id, role: user.role || "admin", workspaceId: user.workspaceId || user._id },
+      process.env.JWT_SECRET!,
+      { expiresIn: "7d" }
+    );
+
+    const response = NextResponse.json({ message: "Login successful" }, { status: 200 });
     response.cookies.set("token", token, {
       httpOnly: true,
       secure: false,
@@ -52,7 +81,6 @@ export async function POST(req: Request) {
       path: "/",
       maxAge: 60 * 60 * 24 * 7,
     });
-
 
     return response;
   } catch (error) {

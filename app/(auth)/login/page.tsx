@@ -1,16 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   isValidEmail,
   checkPasswordStrength,
   isStrongPassword,
 } from "@/lib/validators";
 
-export default function LoginPage() {
-  const router = useRouter();
+function LoginFormContent() {
+  const searchParams = useSearchParams();
+  const justRegistered = searchParams.get("registered") === "1";
+
   const [formData, setFormData] = useState({ email: "", password: "" });
   const [touched, setTouched] = useState({ email: false, password: false });
   const [showPassword, setShowPassword] = useState(false);
@@ -37,7 +39,6 @@ export default function LoginPage() {
     setTouched({ email: true, password: true });
     setServerError("");
 
-    // Hard stop: never send invalid data to the server
     if (!isFormValid) return;
 
     setLoading(true);
@@ -57,8 +58,7 @@ export default function LoginPage() {
         return;
       }
 
-      router.push("/");
-      router.refresh();
+      window.location.href = "/";
     } catch {
       setServerError("Network error. Please check your connection.");
     } finally {
@@ -68,6 +68,12 @@ export default function LoginPage() {
 
   return (
     <div>
+      {justRegistered && !serverError && (
+        <div className="mb-4 p-3 bg-teal-50 border border-teal-200 rounded-xl text-teal-800 text-xs text-center font-semibold">
+          Account created! Please check your email and click the verification link (valid for 10 minutes) before signing in.
+        </div>
+      )}
+
       {serverError && (
         <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs text-center font-semibold">
           {serverError}
@@ -176,5 +182,13 @@ export default function LoginPage() {
         </button>
       </form>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="py-8 text-center text-sm text-stone-500">Loading...</div>}>
+      <LoginFormContent />
+    </Suspense>
   );
 }

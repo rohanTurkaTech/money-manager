@@ -13,9 +13,10 @@ export function middleware(request: NextRequest) {
     pathname.startsWith("/reset-password");
 
   // Agar user logged-in nahi hai aur Dashboard (/) kholne ki koshish kare -> /login par bhejo
-  if (!token && pathname === "/") {
-    return NextResponse.redirect(new URL("/login", request.url));
-  }
+  if (!token && (pathname === "/" || pathname.startsWith("/members"))) {
+  return NextResponse.redirect(new URL("/login", request.url));
+}
+
 
   // Agar user pehle se logged-in hai aur /login ya /register khole -> Dashboard (/) par bhejo
   if (token && isAuthPage) {

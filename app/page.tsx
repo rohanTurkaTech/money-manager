@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 interface Transaction {
@@ -15,10 +16,24 @@ interface Transaction {
   createdAt?: string;
 }
 
+type UserRole = "admin" | "manager" | "employee" | "guest";
+
 interface UserProfile {
   name: string;
   email: string;
+  role?: UserRole;
 }
+
+const DEFAULT_CATEGORIES = [
+  "General",
+  "Food & Dining",
+  "Travel",
+  "Bills & Rent",
+  "Shopping",
+  "Salary",
+  "Freelance",
+  "Others",
+];
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -26,6 +41,11 @@ export default function DashboardPage() {
 
   const [user, setUser] = useState<UserProfile | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
+  const [showNewCatInput, setShowNewCatInput] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [catSaving, setCatSaving] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -50,6 +70,11 @@ export default function DashboardPage() {
     date: todayStr,
   });
 
+  const userRole: UserRole = user?.role || "admin";
+  const canAddOrEdit = userRole !== "guest";
+  const canDelete = userRole === "admin" || userRole === "manager";
+  const canCreateCategory = userRole === "admin" || userRole === "manager";
+
   useEffect(() => {
     const savedTheme = localStorage.getItem("mm_theme");
     if (savedTheme === "dark") setDarkMode(true);
@@ -62,6 +87,7 @@ export default function DashboardPage() {
       return next;
     });
   };
+
   const fetchUserProfile = async () => {
     try {
       const res = await fetch("/api/auth/me");
@@ -71,6 +97,20 @@ export default function DashboardPage() {
       }
     } catch (error) {
       console.error("Error fetching profile:", error);
+    }
+  };
+
+  const fetchCategories = async () => {
+    try {
+      const res = await fetch("/api/categories");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.categories)) {
+          setCategories(data.categories);
+        }
+      }
+    } catch (error) {
+      console.error("Error fetching categories:", error);
     }
   };
 
@@ -90,8 +130,33 @@ export default function DashboardPage() {
 
   useEffect(() => {
     fetchUserProfile();
+    fetchCategories();
     fetchTransactions();
   }, []);
+
+  const handleCreateCategory = async () => {
+    if (!newCategoryName.trim()) return;
+    setCatSaving(true);
+    try {
+      const res = await fetch("/api/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newCategoryName.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Could not add category");
+        return;
+      }
+      const created = newCategoryName.trim();
+      setNewCategoryName("");
+      setShowNewCatInput(false);
+      await fetchCategories();
+      setFormData((prev) => ({ ...prev, category: created }));
+    } finally {
+      setCatSaving(false);
+    }
+  };
 
   const resetForm = () => {
     setEditingId(null);
@@ -107,7 +172,7 @@ export default function DashboardPage() {
 
   const handleSubmitTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.title || !formData.amount) return;
+    if (!canAddOrEdit || !formData.title || !formData.amount) return;
 
     setSubmitting(true);
     try {
@@ -131,6 +196,9 @@ export default function DashboardPage() {
       if (res.ok) {
         resetForm();
         fetchTransactions();
+      } else {
+        const data = await res.json();
+        alert(data.error || "Action not allowed");
       }
     } catch (error) {
       console.error("Error saving transaction:", error);
@@ -140,6 +208,7 @@ export default function DashboardPage() {
   };
 
   const handleEditClick = (item: Transaction) => {
+    if (!canAddOrEdit) return;
     const itemDate = item.date || item.createdAt || todayStr;
     setEditingId(item._id);
     setFormData({
@@ -154,11 +223,15 @@ export default function DashboardPage() {
   };
 
   const handleDelete = async (id: string) => {
+    if (!canDelete) return;
     try {
       const res = await fetch(`/api/transactions/${id}`, { method: "DELETE" });
       if (res.ok) {
         setTransactions((prev) => prev.filter((item) => item._id !== id));
         if (editingId === id) resetForm();
+      } else {
+        const data = await res.json();
+        alert(data.error || "Delete not allowed");
       }
     } catch (error) {
       console.error("Error deleting transaction:", error);
@@ -251,7 +324,6 @@ export default function DashboardPage() {
         (darkMode ? "bg-slate-950 text-slate-100" : "bg-[#F3F4F1] text-stone-800")
       }
     >
-      {/* Mobile Overlay */}
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
@@ -270,8 +342,8 @@ export default function DashboardPage() {
           (sidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0")
         }
       >
-        <div className="space-y-5">
-          {/* Brand Logo + Collapse/Expand Toggle */}
+        <div className="space-y-4">
+          {/* Brand Logo + Collapse Toggle */}
           <div
             className={
               "flex items-center pb-2 " +
@@ -320,9 +392,21 @@ export default function DashboardPage() {
             </button>
           </div>
 
-          {/* Collapsed Icon Rail */}
           {sidebarCollapsed ? (
             <div className="flex flex-col items-center gap-3 pt-2">
+              <Link
+                href="/members"
+                title="Team Members & Roles"
+                className={
+                  "w-11 h-11 rounded-xl border flex items-center justify-center text-base transition " +
+                  (darkMode
+                    ? "bg-slate-800 hover:bg-slate-700 border-slate-700 text-teal-400"
+                    : "bg-stone-100 hover:bg-teal-50 border-stone-200 text-stone-700")
+                }
+              >
+                👥
+              </Link>
+
               <button
                 type="button"
                 onClick={toggleDarkMode}
@@ -367,6 +451,20 @@ export default function DashboardPage() {
             </div>
           ) : (
             <>
+              {/* Members Management Navigation */}
+              <Link
+                href="/members"
+                className={
+                  "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition " +
+                  (darkMode
+                    ? "bg-teal-950/50 border-teal-800/70 text-teal-300 hover:bg-teal-950"
+                    : "bg-teal-50/90 border-teal-200/80 text-teal-800 hover:bg-teal-100/70")
+                }
+              >
+                <span>👥 Team Members & Roles</span>
+                <span className="text-[11px]">→</span>
+              </Link>
+
               {/* Dark / Light Theme Switcher */}
               <button
                 type="button"
@@ -515,7 +613,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Bottom Profile + Logout (Icon-only when collapsed) */}
+        {/* Bottom Profile + Role Badge + Logout */}
         <div
           className={
             "pt-3 mt-4 border-t " +
@@ -526,7 +624,7 @@ export default function DashboardPage() {
           {user &&
             (sidebarCollapsed ? (
               <div
-                title={`${user.name} (${user.email})`}
+                title={`${user.name} (${userRole.toUpperCase()})`}
                 className="w-10 h-10 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center uppercase cursor-default"
               >
                 {user.name?.charAt(0) || "U"}
@@ -543,15 +641,20 @@ export default function DashboardPage() {
                 <div className="w-8 h-8 rounded-lg bg-teal-700 text-white font-bold text-xs flex items-center justify-center uppercase shrink-0">
                   {user.name?.charAt(0) || "U"}
                 </div>
-                <div className="min-w-0">
-                  <p
-                    className={
-                      "text-xs font-bold truncate " +
-                      (darkMode ? "text-slate-100" : "text-stone-800")
-                    }
-                  >
-                    {user.name}
-                  </p>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <p
+                      className={
+                        "text-xs font-bold truncate " +
+                        (darkMode ? "text-slate-100" : "text-stone-800")
+                      }
+                    >
+                      {user.name}
+                    </p>
+                    <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-teal-700/15 text-teal-600 shrink-0">
+                      {userRole}
+                    </span>
+                  </div>
                   <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
                 </div>
               </div>
@@ -600,6 +703,12 @@ export default function DashboardPage() {
             </span>
           </div>
           <div className="flex items-center gap-2">
+            <Link
+              href="/members"
+              className="p-2 border rounded-lg text-xs font-semibold bg-teal-700 text-white border-teal-700"
+            >
+              👥
+            </Link>
             <button
               type="button"
               onClick={toggleDarkMode}
@@ -626,6 +735,7 @@ export default function DashboardPage() {
             </button>
           </div>
         </header>
+
         {/* Main Content Container */}
         <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
           {/* 3 Summary Cards */}
@@ -717,7 +827,7 @@ export default function DashboardPage() {
 
           {/* Form + History Grid */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Left: Add / Edit Transaction Card */}
+            {/* Left: Add / Edit Transaction Card (Hidden for Guest) */}
             <div
               className={
                 "lg:col-span-4 border rounded-2xl p-5 sm:p-6 " +
@@ -726,287 +836,314 @@ export default function DashboardPage() {
                   : "bg-[#FAF9F6] border-stone-200/80")
               }
             >
-              <div className="flex items-center justify-between mb-4">
+              {!canAddOrEdit ? (
+                <div className="py-6 text-center space-y-2.5">
+                  <div className="text-3xl">👀</div>
+                  <h3 className="text-base font-bold">Read-Only Guest Access</h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    You are signed in as a <strong>Guest</strong>. You can view all workspace transactions, but adding, editing, or deleting entries is restricted.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between mb-4">
+                    <h3
+                      className={
+                        "text-base font-bold " +
+                        (darkMode ? "text-slate-100" : "text-stone-800")
+                      }
+                    >
+                      {editingId ? "Edit Transaction" : "Add New Transaction"}
+                    </h3>
+                    {editingId && (
+                      <button
+                        type="button"
+                        onClick={resetForm}
+                        className="text-xs font-semibold text-slate-400 hover:text-slate-200 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+
+                  <form onSubmit={handleSubmitTransaction} className="space-y-4">
+                    <div
+                      className={
+                        "grid grid-cols-2 gap-1.5 p-1 rounded-xl " +
+                        (darkMode ? "bg-slate-800" : "bg-stone-200/70")
+                      }
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setFormData({ ...formData, type: "expense" })}
+                        className={
+                          "py-2 text-xs font-semibold rounded-lg transition cursor-pointer " +
+                          (formData.type === "expense"
+                            ? darkMode
+                              ? "bg-slate-900 text-rose-400 shadow-sm"
+                              : "bg-[#FAF9F6] text-rose-700 shadow-sm"
+                            : "text-slate-400 hover:text-slate-600")
+                        }
+                      >
+                        Expense
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormData({ ...formData, type: "income" })}
+                        className={
+                          "py-2 text-xs font-semibold rounded-lg transition cursor-pointer " +
+                          (formData.type === "income"
+                            ? darkMode
+                              ? "bg-slate-900 text-teal-400 shadow-sm"
+                              : "bg-[#FAF9F6] text-teal-700 shadow-sm"
+                            : "text-slate-400 hover:text-slate-600")
+                        }
+                      >
+                        Income
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                        Title / Description
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Grocery, Salary, Rent"
+                        className={
+                          "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
+                          (darkMode
+                            ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
+                            : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
+                        }
+                        value={formData.title}
+                        onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                          Amount (₹)
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min="1"
+                          placeholder="500"
+                          className={
+                            "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
+                            (darkMode
+                              ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
+                              : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
+                          }
+                          value={formData.amount}
+                          onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                          Date
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          value={formData.date}
+                          onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                          className={
+                            "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
+                            (darkMode
+                              ? "bg-slate-800/80 border-slate-700 text-slate-100 focus:bg-slate-800"
+                              : "bg-stone-100/80 border-stone-200 text-stone-800 focus:bg-white")
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                          Category
+                        </label>
+                        {canCreateCategory && (
+                          <button
+                            type="button"
+                            onClick={() => setShowNewCatInput((v) => !v)}
+                            className="text-[11px] font-semibold text-teal-600 hover:underline cursor-pointer"
+                          >
+                            {showNewCatInput ? "Cancel" : "+ New Category"}
+                          </button>
+                        )}
+                      </div>
+
+                      {showNewCatInput && canCreateCategory && (
+                        <div className="flex gap-1.5 mb-2">
+                          <input
+                            type="text"
+                            placeholder="Category name..."
+                            value={newCategoryName}
+                            onChange={(e) => setNewCategoryName(e.target.value)}
+                            className={
+                              "flex-1 px-3 py-1.5 border rounded-lg text-xs focus:outline-none focus:border-teal-600 " +
+                              (darkMode
+                                ? "bg-slate-800 border-slate-700 text-slate-100"
+                                : "bg-white border-stone-200 text-stone-800")
+                            }
+                          />
+                          <button
+                            type="button"
+                            disabled={catSaving}
+                            onClick={handleCreateCategory}
+                            className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                          >
+                            {catSaving ? "..." : "Add"}
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="relative">
+                        <select
+                          className={
+                            "appearance-none w-full pl-3.5 pr-9 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition cursor-pointer " +
+                            (darkMode
+                              ? "bg-slate-800/80 border-slate-700 text-slate-100 focus:bg-slate-800"
+                              : "bg-stone-100/80 border-stone-200 text-stone-800 focus:bg-white")
+                          }
+                          value={formData.category}
+                          onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                        >
+                          {categories.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-slate-400 text-xs">
+                          ▾
+                        </span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                        Payment Mode
+                      </label>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {(["UPI", "Cash", "Card", "Others"] as const).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => setFormData({ ...formData, paymentMode: mode })}
+                            className={
+                              "py-2 text-xs font-semibold rounded-xl border transition cursor-pointer " +
+                              (formData.paymentMode === mode
+                                ? "bg-teal-700 text-white border-teal-700 shadow-xs"
+                                : darkMode
+                                ? "bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800"
+                                : "bg-stone-100/80 text-stone-600 border-stone-200 hover:bg-stone-200/70")
+                            }
+                          >
+                            {mode}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="w-full py-3 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold rounded-xl shadow-sm transition disabled:opacity-50 cursor-pointer"
+                    >
+                      {submitting
+                        ? "Saving..."
+                        : editingId
+                        ? "Update Entry"
+                        : "+ Add Transaction"}
+                    </button>
+                  </form>
+                </>
+              )}
+            </div>
+
+            {/* Right: Recent Transactions History */}
+            <div
+              className={
+                "lg:col-span-8 border rounded-2xl p-5 sm:p-6 space-y-4 " +
+                (darkMode
+                  ? "bg-slate-900 border-slate-800"
+                  : "bg-[#FAF9F6] border-stone-200/80")
+              }
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <h3
                   className={
                     "text-base font-bold " +
                     (darkMode ? "text-slate-100" : "text-stone-800")
                   }
                 >
-                  {editingId ? "Edit Transaction" : "Add New Transaction"}
+                  Recent Transactions ({filteredTransactions.length})
                 </h3>
-                {editingId && (
-                  <button
-                    type="button"
-                    onClick={resetForm}
-                    className="text-xs font-semibold text-slate-400 hover:text-slate-200 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                )}
-              </div>
 
-              <form onSubmit={handleSubmitTransaction} className="space-y-4">
-                <div
-                  className={
-                    "grid grid-cols-2 gap-1.5 p-1 rounded-xl " +
-                    (darkMode ? "bg-slate-800" : "bg-stone-200/70")
-                  }
-                >
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, type: "expense" })}
-                    className={
-                      "py-2 text-xs font-semibold rounded-lg transition cursor-pointer " +
-                      (formData.type === "expense"
-                        ? darkMode
-                          ? "bg-slate-900 text-rose-400 shadow-sm"
-                          : "bg-[#FAF9F6] text-rose-700 shadow-sm"
-                        : "text-slate-400 hover:text-slate-600")
-                    }
-                  >
-                    Expense
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, type: "income" })}
-                    className={
-                      "py-2 text-xs font-semibold rounded-lg transition cursor-pointer " +
-                      (formData.type === "income"
-                        ? darkMode
-                          ? "bg-slate-900 text-teal-400 shadow-sm"
-                          : "bg-[#FAF9F6] text-teal-700 shadow-sm"
-                        : "text-slate-400 hover:text-slate-600")
-                    }
-                  >
-                    Income
-                  </button>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                    Title / Description
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Grocery, Salary, Rent"
-                    className={
-                      "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
-                      (darkMode
-                        ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
-                        : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
-                    }
-                    value={formData.title}
-                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                      Amount (₹)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      placeholder="500"
-                      className={
-                        "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
-                        (darkMode
-                          ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
-                          : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
-                      }
-                      value={formData.amount}
-                      onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                      Date
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={formData.date}
-                      onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                      className={
-                        "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
-                        (darkMode
-                          ? "bg-slate-800/80 border-slate-700 text-slate-100 focus:bg-slate-800"
-                          : "bg-stone-100/80 border-stone-200 text-stone-800 focus:bg-white")
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                    Category
-                  </label>
-                  <div className="relative">
-                    <select
-                      className={
-                        "appearance-none w-full pl-3.5 pr-9 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition cursor-pointer " +
-                        (darkMode
-                          ? "bg-slate-800/80 border-slate-700 text-slate-100 focus:bg-slate-800"
-                          : "bg-stone-100/80 border-stone-200 text-stone-800 focus:bg-white")
-                      }
-                      value={formData.category}
-                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    >
-                      <option value="General">General</option>
-                      <option value="Food & Dining">Food & Dining</option>
-                      <option value="Travel">Travel</option>
-                      <option value="Bills & Rent">Bills & Rent</option>
-                      <option value="Shopping">Shopping</option>
-                      <option value="Salary">Salary</option>
-                      <option value="Freelance">Freelance</option>
-                      <option value="Others">Others</option>
-                    </select>
-                    <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-slate-400 text-xs">
-                      ▾
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                    Payment Mode
-                  </label>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {(["UPI", "Cash", "Card", "Others"] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => setFormData({ ...formData, paymentMode: mode })}
-                        className={
-                          "py-2 text-xs font-semibold rounded-xl border transition cursor-pointer " +
-                          (formData.paymentMode === mode
-                            ? "bg-teal-700 text-white border-teal-700 shadow-xs"
-                            : darkMode
-                            ? "bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800"
-                            : "bg-stone-100/80 text-stone-600 border-stone-200 hover:bg-stone-200/70")
-                        }
-                      >
-                        {mode}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full py-3 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold rounded-xl shadow-sm transition disabled:opacity-50 cursor-pointer"
-                >
-                  {submitting
-                    ? "Saving..."
-                    : editingId
-                    ? "Update Transaction"
-                    : "+ Add Transaction"}
-                </button>
-              </form>
-            </div>
-            {/* Right: Transaction History List */}
-            <div
-              className={
-                "lg:col-span-8 border rounded-2xl p-5 sm:p-6 " +
-                (darkMode
-                  ? "bg-slate-900 border-slate-800"
-                  : "bg-[#FAF9F6] border-stone-200/80")
-              }
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <div>
-                  <h3
-                    className={
-                      "text-base font-bold " +
-                      (darkMode ? "text-slate-100" : "text-stone-800")
-                    }
-                  >
-                    Recent Transactions
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    Showing {filteredTransactions.length} entries
-                  </p>
-                </div>
-
-                <div
-                  className={
-                    "inline-flex p-1 rounded-xl " +
-                    (darkMode ? "bg-slate-800" : "bg-stone-200/70")
-                  }
-                >
-                  {(["all", "income", "expense"] as const).map((tab) => (
+                <div className="flex flex-wrap items-center gap-2">
+                  {(["all", "income", "expense"] as const).map((typeOpt) => (
                     <button
-                      key={tab}
-                      onClick={() => setFilter(tab)}
+                      key={typeOpt}
+                      type="button"
+                      onClick={() => setFilter(typeOpt)}
                       className={
-                        "px-3 py-1.5 text-xs font-semibold capitalize rounded-lg transition cursor-pointer " +
-                        (filter === tab
-                          ? darkMode
-                            ? "bg-slate-900 text-slate-100 shadow-sm"
-                            : "bg-[#FAF9F6] text-stone-800 shadow-sm"
-                          : "text-slate-400 hover:text-slate-600")
+                        "px-3 py-1 text-xs font-semibold rounded-lg capitalize transition cursor-pointer " +
+                        (filter === typeOpt
+                          ? "bg-teal-700 text-white"
+                          : darkMode
+                          ? "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                          : "bg-stone-200/70 text-stone-600 hover:bg-stone-200")
                       }
                     >
-                      {tab}
+                      {typeOpt}
                     </button>
                   ))}
                 </div>
               </div>
 
-              {/* Search Bar & Mode Filter */}
-              <div className="flex flex-col sm:flex-row gap-2.5 mb-5">
+              <div className="flex flex-col sm:flex-row gap-2.5">
                 <input
                   type="text"
-                  placeholder="Search by title, category, or mode..."
+                  placeholder="Search by title, category or mode..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className={
-                    "flex-1 px-3.5 py-2 border rounded-xl text-xs sm:text-sm focus:outline-none focus:border-teal-600 transition " +
+                    "flex-1 px-3.5 py-2 border rounded-xl text-xs focus:outline-none focus:border-teal-600 " +
                     (darkMode
-                      ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
-                      : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
+                      ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500"
+                      : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400")
                   }
                 />
-                <div className="relative shrink-0">
-                  <select
-                    value={modeFilter}
-                    onChange={(e) => setModeFilter(e.target.value)}
-                    className={
-                      "appearance-none w-full sm:w-36 pl-3.5 pr-9 py-2 border rounded-xl text-xs sm:text-sm font-medium focus:outline-none focus:border-teal-600 transition cursor-pointer " +
-                      (darkMode
-                        ? "bg-slate-800/80 border-slate-700 text-slate-200 focus:bg-slate-800"
-                        : "bg-stone-100/80 border-stone-200 text-stone-700 focus:bg-white")
-                    }
-                  >
-                    <option value="All">All Modes</option>
-                    <option value="UPI">UPI Only</option>
-                    <option value="Cash">Cash Only</option>
-                    <option value="Card">Card Only</option>
-                    <option value="Others">Others</option>
-                  </select>
-                  <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-400 text-xs">
-                    ▾
-                  </span>
-                </div>
+                <select
+                  value={modeFilter}
+                  onChange={(e) => setModeFilter(e.target.value)}
+                  className={
+                    "px-3 py-2 border rounded-xl text-xs font-semibold cursor-pointer " +
+                    (darkMode
+                      ? "bg-slate-800/80 border-slate-700 text-slate-200"
+                      : "bg-stone-100/80 border-stone-200 text-stone-700")
+                  }
+                >
+                  <option value="All">All Modes</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Card">Card</option>
+                  <option value="Others">Others</option>
+                </select>
               </div>
 
               {loading ? (
-                <div className="py-12 text-center text-sm text-slate-400">
+                <div className="py-12 text-center text-xs text-slate-400">
                   Loading transactions...
                 </div>
               ) : filteredTransactions.length === 0 ? (
-                <div
-                  className={
-                    "py-12 text-center border-2 border-dashed rounded-xl " +
-                    (darkMode ? "border-slate-800" : "border-stone-200")
-                  }
-                >
+                <div className="py-12 text-center">
                   <p className="text-sm font-semibold text-slate-500">
                     No matching transactions
                   </p>
@@ -1089,21 +1226,25 @@ export default function DashboardPage() {
                             {Number(item.amount).toLocaleString("en-IN")}
                           </span>
 
-                          <button
-                            onClick={() => handleEditClick(item)}
-                            title="Edit"
-                            className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-500/10 rounded-lg transition cursor-pointer"
-                          >
-                            ✎
-                          </button>
+                          {canAddOrEdit && (
+                            <button
+                              onClick={() => handleEditClick(item)}
+                              title="Edit"
+                              className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-500/10 rounded-lg transition cursor-pointer"
+                            >
+                              ✎
+                            </button>
+                          )}
 
-                          <button
-                            onClick={() => handleDelete(item._id)}
-                            title="Delete"
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
-                          >
-                            ✕
-                          </button>
+                          {canDelete && (
+                            <button
+                              onClick={() => handleDelete(item._id)}
+                              title="Delete"
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          )}
                         </div>
                       </div>
                     );

@@ -1,29 +1,21 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import jwt from "jsonwebtoken";
 import { connectDB } from "@/lib/mongodb";
 import { TransactionModel } from "@/models/Transaction";
-
-async function getUserIdFromCookie() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("token")?.value;
-  if (!token) return null;
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET!) as { userId: string };
-    return decoded.userId;
-  } catch {
-    return null;
-  }
-}
+import { getAuthSession } from "@/lib/auth";
 
 export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const userId = await getUserIdFromCookie();
-    if (!userId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const session = await getAuthSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    if (session.role === "guest") {
+      return NextResponse.json(
+        { error: "Forbidden: Guests have read-only access and cannot edit entries." },
+        { status: 403 }
+      );
     }
 
     const { id } = await params;
@@ -31,7 +23,7 @@ export async function PUT(
     await connectDB();
 
     const updated = await TransactionModel.findOneAndUpdate(
-      { _id: id, userId },
+      { _id: id, userId: { $in: [session.workspaceId, session.userId] } },
       {
         title: body.title,
         description: body.title,
@@ -60,15 +52,25 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const userId = await getUserIdFromCookie();
-    if (!userId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const session = await getAuthSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    // Only Admin and Manager can delete entries (Employee & Guest cannot delete)
+    if (session.role !== "admin" && session.role !== "manager") {
+      return NextResponse.json(
+        { error: "Forbidden: Only Admin and Manager can delete entries." },
+        { status: 403 }
+      );
     }
 
     const { id } = await params;
     await connectDB();
 
-    const deleted = await TransactionModel.findOneAndDelete({ _id: id, userId });
+    const deleted = await TransactionModel.findOneAndDelete({
+      _id: id,
+      userId: { $in: [session.workspaceId, session.userId] },
+    });
+
     if (!deleted) {
       return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
     }
