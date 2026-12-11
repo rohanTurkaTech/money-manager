@@ -1,0 +1,24 @@
+services:
+  app:
+    build: .
+    container_name: money-manager-web
+    ports:
+      - "3001:3000"
+    env_file:
+      - .env
+    environment:
+      - MONGODB_URI=mongodb://mongo:27017/money-manager
+    depends_on:
+      - mongo
+
+  mongo:
+    image: mongo:7
+    container_name: money-manager-db
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongo_data:/data/db
+
+volumes:
+  mongo_data:
+    external: true
