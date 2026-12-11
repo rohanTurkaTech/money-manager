@@ -12,13 +12,10 @@ export function middleware(request: NextRequest) {
     pathname.startsWith("/verify-otp") ||
     pathname.startsWith("/reset-password");
 
-  // Agar user logged-in nahi hai aur Dashboard (/) kholne ki koshish kare -> /login par bhejo
   if (!token && (pathname === "/" || pathname.startsWith("/members"))) {
-  return NextResponse.redirect(new URL("/login", request.url));
-}
+    return NextResponse.redirect(new URL("/login", request.url));
+  }
 
-
-  // Agar user pehle se logged-in hai aur /login ya /register khole -> Dashboard (/) par bhejo
   if (token && isAuthPage) {
     return NextResponse.redirect(new URL("/", request.url));
   }
@@ -27,5 +24,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/login", "/register", "/forgot-password", "/verify-otp", "/reset-password"],
+  matcher: ["/", "/members", "/login", "/register", "/forgot-password", "/verify-otp", "/reset-password"],
 };

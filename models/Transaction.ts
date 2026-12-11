@@ -7,8 +7,14 @@ export interface ITransaction extends Document {
   amount: number;
   type: "income" | "expense";
   category: string;
-  paymentMode: "Cash" | "UPI" | "Card" | "Others";
+  subCategory?: string;
+  subSubCategory?: string;
+  paymentMode: string;
   date: Date;
+  createdByName?: string;
+  createdByRole?: string;
+  updatedByName?: string;
+  updatedByRole?: string;
 }
 
 const TransactionSchema = new Schema<ITransaction>(
@@ -23,12 +29,18 @@ const TransactionSchema = new Schema<ITransaction>(
     amount: { type: Number, required: true },
     type: { type: String, enum: ["income", "expense"], required: true },
     category: { type: String, default: "General" },
+    subCategory: { type: String, default: "" },
+    subSubCategory: { type: String, default: "" },
     paymentMode: {
       type: String,
-      enum: ["Cash", "UPI", "Card", "Others"],
       default: "UPI",
+      trim: true,
     },
     date: { type: Date, default: Date.now },
+    createdByName: { type: String },
+    createdByRole: { type: String },
+    updatedByName: { type: String },
+    updatedByRole: { type: String },
   },
   { timestamps: true }
 );

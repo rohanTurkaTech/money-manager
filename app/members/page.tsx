@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
@@ -21,8 +22,9 @@ const ROLE_PERMISSIONS: Record<Role, string> = {
 };
 
 export default function MembersPage() {
+  const router = useRouter();
   const [members, setMembers] = useState<Member[]>([]);
-  const [currentRole, setCurrentRole] = useState<Role>("guest");
+  const [currentRole, setCurrentRole] = useState<Role | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [name, setName] = useState("");
@@ -36,10 +38,19 @@ export default function MembersPage() {
   const fetchMembers = async () => {
     try {
       const res = await fetch("/api/members");
+      if (res.status === 401 || res.status === 403) {
+        router.replace("/");
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
+        const roleFromApi: Role = data.currentRole || "guest";
+        if (roleFromApi !== "admin" && roleFromApi !== "manager") {
+          router.replace("/");
+          return;
+        }
         setMembers(data.members || []);
-        setCurrentRole(data.currentRole || "guest");
+        setCurrentRole(roleFromApi);
       }
     } finally {
       setLoading(false);
@@ -49,6 +60,15 @@ export default function MembersPage() {
   useEffect(() => {
     fetchMembers();
   }, []);
+
+  // Jab tak role verify na ho ya unauthorized ho, kuch render mat karo
+  if (loading || !currentRole) {
+    return (
+      <div className="min-h-screen bg-[#F3F4F1] flex items-center justify-center text-stone-600 text-sm font-medium">
+        Verifying access permissions...
+      </div>
+    );
+  }
 
   const canAddMembers = currentRole === "admin" || currentRole === "manager";
   const assignableRoles: Role[] =
@@ -86,17 +106,33 @@ export default function MembersPage() {
   };
 
   const handleRoleChange = async (memberId: string, newRole: Role) => {
+    setError("");
+    setSuccess("");
     const res = await fetch(`/api/members/${memberId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ role: newRole }),
     });
-    if (res.ok) fetchMembers();
+    const data = await res.json();
+    if (res.ok) {
+      setSuccess("Member role updated!");
+      fetchMembers();
+    } else {
+      setError(data.error || "Failed to update role");
+    }
   };
 
   const handleRemoveMember = async (memberId: string) => {
+    setError("");
+    setSuccess("");
     const res = await fetch(`/api/members/${memberId}`, { method: "DELETE" });
-    if (res.ok) fetchMembers();
+    const data = await res.json();
+    if (res.ok) {
+      setSuccess("Member removed from workspace.");
+      fetchMembers();
+    } else {
+      setError(data.error || "Failed to remove member");
+    }
   };
 
   return (
@@ -209,57 +245,53 @@ export default function MembersPage() {
             Workspace Members ({members.length})
           </h2>
 
-          {loading ? (
-            <p className="text-xs text-stone-500">Loading members...</p>
-          ) : (
-            <div className="divide-y divide-stone-200/80">
-              {members.map((m) => (
-                <div
-                  key={m._id}
-                  className="py-3.5 flex flex-wrap items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center uppercase">
-                      {m.name?.charAt(0) || "U"}
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-stone-800">{m.name}</p>
-                      <p className="text-xs text-stone-500">{m.email}</p>
-                    </div>
+          <div className="divide-y divide-stone-200/80">
+            {members.map((m) => (
+              <div
+                key={m._id}
+                className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center uppercase">
+                    {m.name?.charAt(0) || "U"}
                   </div>
-
-                  <div className="flex items-center gap-2.5">
-                    {currentRole === "admin" ? (
-                      <select
-                        value={m.role}
-                        onChange={(e) => handleRoleChange(m._id, e.target.value as Role)}
-                        className="px-3 py-1.5 bg-stone-100 border border-stone-200 rounded-lg text-xs font-semibold capitalize cursor-pointer"
-                      >
-                        <option value="admin">Admin</option>
-                        <option value="manager">Manager</option>
-                        <option value="employee">Employee</option>
-                        <option value="guest">Guest</option>
-                      </select>
-                    ) : (
-                      <span className="px-2.5 py-1 bg-stone-200/80 text-stone-700 rounded-lg text-xs font-bold uppercase">
-                        {m.role}
-                      </span>
-                    )}
-
-                    {currentRole === "admin" && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveMember(m._id)}
-                        className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold cursor-pointer"
-                      >
-                        Remove
-                      </button>
-                    )}
+                  <div>
+                    <p className="text-sm font-bold text-stone-800">{m.name}</p>
+                    <p className="text-xs text-stone-500">{m.email}</p>
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
+
+                <div className="flex items-center gap-2.5">
+                  {currentRole === "admin" ? (
+                    <select
+                      value={m.role}
+                      onChange={(e) => handleRoleChange(m._id, e.target.value as Role)}
+                      className="px-3 py-1.5 bg-stone-100 border border-stone-200 rounded-lg text-xs font-semibold capitalize cursor-pointer"
+                    >
+                      <option value="admin">Admin</option>
+                      <option value="manager">Manager</option>
+                      <option value="employee">Employee</option>
+                      <option value="guest">Guest</option>
+                    </select>
+                  ) : (
+                    <span className="px-2.5 py-1 bg-stone-200/80 text-stone-700 rounded-lg text-xs font-bold uppercase">
+                      {m.role}
+                    </span>
+                  )}
+
+                  {currentRole === "admin" && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveMember(m._id)}
+                      className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>

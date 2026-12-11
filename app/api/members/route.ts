@@ -9,6 +9,14 @@ export async function GET() {
   const session = await getAuthSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  // Block Employee and Guest from viewing workspace members
+  if (session.role !== "admin" && session.role !== "manager") {
+    return NextResponse.json(
+      { error: "Forbidden: You do not have permission to view team members." },
+      { status: 403 }
+    );
+  }
+
   await connectDB();
   const members = await User.find({
     $or: [{ workspaceId: session.workspaceId }, { _id: session.workspaceId }],
@@ -18,6 +26,8 @@ export async function GET() {
 
   return NextResponse.json({ members, currentRole: session.role }, { status: 200 });
 }
+
+
 
 export async function POST(req: Request) {
   const session = await getAuthSession();

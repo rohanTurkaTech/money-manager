@@ -25,7 +25,6 @@ export async function POST(req: Request) {
     const session = await getAuthSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    // Guest is read-only
     if (session.role === "guest") {
       return NextResponse.json(
         { error: "Forbidden: Guests have read-only access and cannot add entries." },
@@ -43,8 +42,15 @@ export async function POST(req: Request) {
       amount: Number(body.amount),
       type: body.type,
       category: body.category || "General",
-      paymentMode: body.paymentMode || "UPI",
+      subCategory: typeof body.subCategory === "string" ? body.subCategory.trim() : "",
+      subSubCategory: typeof body.subSubCategory === "string" ? body.subSubCategory.trim() : "",
+      paymentMode:
+        typeof body.paymentMode === "string" && body.paymentMode.trim()
+          ? body.paymentMode.trim()
+          : "UPI",
       date: body.date ? new Date(body.date) : new Date(),
+      createdByName: session.name,
+      createdByRole: session.role,
     });
 
     return NextResponse.json(transaction, { status: 201 });

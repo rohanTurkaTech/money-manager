@@ -22,7 +22,7 @@ export async function PUT(
     const body = await req.json();
     await connectDB();
 
-    const updated = await TransactionModel.findOneAndUpdate(
+        const updated = await TransactionModel.findOneAndUpdate(
       { _id: id, userId: { $in: [session.workspaceId, session.userId] } },
       {
         title: body.title,
@@ -30,11 +30,16 @@ export async function PUT(
         amount: Number(body.amount),
         type: body.type,
         category: body.category,
-        paymentMode: body.paymentMode,
+        subCategory: typeof body.subCategory === "string" ? body.subCategory.trim() : "",
+        subSubCategory: typeof body.subSubCategory === "string" ? body.subSubCategory.trim() : "",
+        paymentMode: typeof body.paymentMode === "string" && body.paymentMode.trim() ? body.paymentMode.trim() : "UPI",
         date: body.date ? new Date(body.date) : new Date(),
+        updatedByName: session.name,
+        updatedByRole: session.role,
       },
       { new: true }
     );
+
 
     if (!updated) {
       return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
@@ -55,7 +60,6 @@ export async function DELETE(
     const session = await getAuthSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    // Only Admin and Manager can delete entries (Employee & Guest cannot delete)
     if (session.role !== "admin" && session.role !== "manager") {
       return NextResponse.json(
         { error: "Forbidden: Only Admin and Manager can delete entries." },

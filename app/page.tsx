@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { DEFAULT_CATEGORY_TREE, DeepCategoryTree } from "@/lib/categories";
 
 interface Transaction {
   _id: string;
@@ -11,9 +12,15 @@ interface Transaction {
   amount: number;
   type: "income" | "expense";
   category?: string;
-  paymentMode?: "Cash" | "UPI" | "Card" | "Others";
+  subCategory?: string;
+  subSubCategory?: string;
+  paymentMode?: string;
   date?: string;
   createdAt?: string;
+  createdByName?: string;
+  createdByRole?: string;
+  updatedByName?: string;
+  updatedByRole?: string;
 }
 
 type UserRole = "admin" | "manager" | "employee" | "guest";
@@ -24,16 +31,7 @@ interface UserProfile {
   role?: UserRole;
 }
 
-const DEFAULT_CATEGORIES = [
-  "General",
-  "Food & Dining",
-  "Travel",
-  "Bills & Rent",
-  "Shopping",
-  "Salary",
-  "Freelance",
-  "Others",
-];
+const STANDARD_PAYMENT_MODES = ["UPI", "Cash", "Card", "Bank Transfer", "Cheque"] as const;
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -41,16 +39,27 @@ export default function DashboardPage() {
 
   const [user, setUser] = useState<UserProfile | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
+  const [categoryTree, setCategoryTree] = useState<DeepCategoryTree>(DEFAULT_CATEGORY_TREE);
+
   const [showNewCatInput, setShowNewCatInput] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
+  const [newSubCategoryName, setNewSubCategoryName] = useState("");
+  const [newSubSubCategoryName, setNewSubSubCategoryName] = useState("");
   const [catSaving, setCatSaving] = useState(false);
+    const [showSubLevel, setShowSubLevel] = useState(false);
+  const [showSubSubLevel, setShowSubSubLevel] = useState(false);
+  const [showNewSubInput, setShowNewSubInput] = useState(false);
+  const [showNewSubSubInput, setShowNewSubSubInput] = useState(false);
+
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const [filter, setFilter] = useState<"all" | "income" | "expense">("all");
   const [modeFilter, setModeFilter] = useState<string>("All");
+  const [categoryFilter, setCategoryFilter] = useState<string>("All");
+  const [subCategoryFilter, setSubCategoryFilter] = useState<string>("All");
+  const [memberFilter, setMemberFilter] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -61,19 +70,32 @@ export default function DashboardPage() {
   const [exportFrom, setExportFrom] = useState(todayStr);
   const [exportTo, setExportTo] = useState(todayStr);
 
+  const [selectedModeOption, setSelectedModeOption] = useState<string>("UPI");
+  const [customPaymentMode, setCustomPaymentMode] = useState<string>("");
+
   const [formData, setFormData] = useState({
     title: "",
     amount: "",
     type: "expense" as "income" | "expense",
-    category: "General",
-    paymentMode: "UPI" as "Cash" | "UPI" | "Card" | "Others",
+    category: "Food",
+    subCategory: "Groceries",
+    subSubCategory: "Pantry",
     date: todayStr,
   });
 
-  const userRole: UserRole = user?.role || "admin";
+  const userRole: UserRole = user?.role || "guest";
   const canAddOrEdit = userRole !== "guest";
   const canDelete = userRole === "admin" || userRole === "manager";
-  const canCreateCategory = userRole === "admin" || userRole === "manager";
+  // Admin, Manager, aur Employee teeno categories/sub-categories bana sakte hain
+  const canCreateCategory = userRole !== "guest";
+  const canDeleteCategory = userRole === "admin" || userRole === "manager";
+  const canManageMembers = userRole === "admin" || userRole === "manager";
+
+  const currentTypeMap = categoryTree[formData.type] || {};
+  const availableCategories = Object.keys(currentTypeMap);
+  const currentSubMap = currentTypeMap[formData.category] || {};
+  const availableSubCategories = Object.keys(currentSubMap);
+  const availableSubSubCategories = currentSubMap[formData.subCategory] || [];
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("mm_theme");
@@ -105,8 +127,8 @@ export default function DashboardPage() {
       const res = await fetch("/api/categories");
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data.categories)) {
-          setCategories(data.categories);
+        if (data.tree) {
+          setCategoryTree(data.tree);
         }
       }
     } catch (error) {
@@ -134,38 +156,102 @@ export default function DashboardPage() {
     fetchTransactions();
   }, []);
 
+  useEffect(() => {
+    if (editingId) return;
+    const mapForType = categoryTree[formData.type] || {};
+    const cats = Object.keys(mapForType);
+    if (cats.length > 0 && !cats.includes(formData.category)) {
+      const firstCat = cats[0];
+      const subs = Object.keys(mapForType[firstCat] || {});
+      const firstSub = subs[0] || "";
+      const firstSubSub = (mapForType[firstCat]?.[firstSub] || [])[0] || "";
+      setFormData((prev) => ({
+        ...prev,
+        category: firstCat,
+        subCategory: firstSub,
+        subSubCategory: firstSubSub,
+      }));
+    }
+  }, [formData.type, categoryTree, editingId]);
+
   const handleCreateCategory = async () => {
-    if (!newCategoryName.trim()) return;
+    const targetCategory = newCategoryName.trim() || formData.category;
+    const targetSub = newSubCategoryName.trim() || (newSubSubCategoryName.trim() ? formData.subCategory : "");
+    const targetSubSub = newSubSubCategoryName.trim();
+    if (!targetCategory) return;
+
     setCatSaving(true);
     try {
       const res = await fetch("/api/categories", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newCategoryName.trim() }),
+        body: JSON.stringify({
+          type: formData.type,
+          name: targetCategory,
+          subCategory: targetSub,
+          subSubCategory: targetSubSub,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
-        alert(data.error || "Could not add category");
+        alert(data.error || "Could not add category/sub-category");
         return;
       }
-      const created = newCategoryName.trim();
       setNewCategoryName("");
+      setNewSubCategoryName("");
+      setNewSubSubCategoryName("");
       setShowNewCatInput(false);
       await fetchCategories();
-      setFormData((prev) => ({ ...prev, category: created }));
+      setFormData((prev) => ({
+        ...prev,
+        category: targetCategory,
+        subCategory: targetSub || prev.subCategory,
+        subSubCategory: targetSubSub || (targetSub ? "" : prev.subSubCategory),
+      }));
     } finally {
       setCatSaving(false);
     }
   };
 
+  const handleDeleteCategoryLevel = async (level: "category" | "subCategory" | "subSubCategory") => {
+    if (!canDeleteCategory) return;
+    const params = new URLSearchParams({ type: formData.type, name: formData.category });
+    if (level === "subCategory" || level === "subSubCategory") {
+      params.set("subCategory", formData.subCategory);
+    }
+    if (level === "subSubCategory") {
+      params.set("subSubCategory", formData.subSubCategory);
+    }
+
+    const res = await fetch(`/api/categories?${params.toString()}`, { method: "DELETE" });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.error || "Could not delete");
+      return;
+    }
+    await fetchCategories();
+    if (level === "subSubCategory") {
+      setFormData((prev) => ({ ...prev, subSubCategory: "" }));
+    } else if (level === "subCategory") {
+      setFormData((prev) => ({ ...prev, subCategory: "", subSubCategory: "" }));
+    }
+  };
+
   const resetForm = () => {
     setEditingId(null);
+    const defaultCats = Object.keys(categoryTree.expense);
+    const firstCat = defaultCats[0] || "Food";
+    const firstSub = Object.keys(categoryTree.expense[firstCat] || {})[0] || "Groceries";
+    const firstSubSub = (categoryTree.expense[firstCat]?.[firstSub] || [])[0] || "";
+    setSelectedModeOption("UPI");
+    setCustomPaymentMode("");
     setFormData({
       title: "",
       amount: "",
       type: "expense",
-      category: "General",
-      paymentMode: "UPI",
+      category: firstCat,
+      subCategory: firstSub,
+      subSubCategory: firstSubSub,
       date: todayStr,
     });
   };
@@ -173,6 +259,11 @@ export default function DashboardPage() {
   const handleSubmitTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canAddOrEdit || !formData.title || !formData.amount) return;
+
+    const finalPaymentMode =
+      selectedModeOption === "Other"
+        ? customPaymentMode.trim() || "Other"
+        : selectedModeOption;
 
     setSubmitting(true);
     try {
@@ -188,7 +279,9 @@ export default function DashboardPage() {
           amount: Number(formData.amount),
           type: formData.type,
           category: formData.category,
-          paymentMode: formData.paymentMode,
+          subCategory: formData.subCategory,
+          subSubCategory: formData.subSubCategory,
+          paymentMode: finalPaymentMode,
           date: formData.date,
         }),
       });
@@ -210,13 +303,25 @@ export default function DashboardPage() {
   const handleEditClick = (item: Transaction) => {
     if (!canAddOrEdit) return;
     const itemDate = item.date || item.createdAt || todayStr;
+    const existingMode = item.paymentMode || "UPI";
+    const isStandard = (STANDARD_PAYMENT_MODES as readonly string[]).includes(existingMode);
+
+    if (isStandard) {
+      setSelectedModeOption(existingMode);
+      setCustomPaymentMode("");
+    } else {
+      setSelectedModeOption("Other");
+      setCustomPaymentMode(existingMode === "Other" ? "" : existingMode);
+    }
+
     setEditingId(item._id);
     setFormData({
       title: item.title || item.description || "",
       amount: String(item.amount),
       type: item.type,
       category: item.category || "General",
-      paymentMode: item.paymentMode || "UPI",
+      subCategory: item.subCategory || "",
+      subSubCategory: item.subSubCategory || "",
       date: new Date(itemDate).toISOString().split("T")[0],
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -276,11 +381,33 @@ export default function DashboardPage() {
       return;
     }
 
-    const headers = ["Date", "Title", "Category", "Payment Mode", "Type", "Amount (INR)"];
+    const headers = [
+      "Date",
+      "Title",
+      "Category",
+      "Sub-Category",
+      "Sub-Sub-Category",
+      "Payment Mode",
+      "Type",
+      "Amount (INR)",
+      "Added By",
+      "Edited By",
+    ];
     const rows = listToExport.map((t) => {
       const d = new Date(t.date || t.createdAt || todayStr).toLocaleDateString("en-IN");
       const title = `"${(t.title || t.description || "").replace(/"/g, '""')}"`;
-      return [d, title, t.category || "General", t.paymentMode || "UPI", t.type, t.amount].join(",");
+      return [
+        d,
+        title,
+        t.category || "General",
+        t.subCategory || "-",
+        t.subSubCategory || "-",
+        t.paymentMode || "UPI",
+        t.type,
+        t.amount,
+        t.createdByName || "Admin",
+        t.updatedByName || "-",
+      ].join(",");
     });
 
     const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows].join("\n");
@@ -293,13 +420,49 @@ export default function DashboardPage() {
     setSidebarOpen(false);
   };
 
+  const allUniqueCategories = Array.from(
+    new Set(transactions.map((t) => t.category || "General"))
+  );
+  const allUniqueSubCategories = Array.from(
+    new Set(
+      transactions
+        .filter((t) => categoryFilter === "All" || (t.category || "General") === categoryFilter)
+        .map((t) => t.subCategory)
+        .filter((s): s is string => Boolean(s && s.trim()))
+    )
+  );
+  const allUniqueMembers = Array.from(
+    new Set(
+      transactions
+        .map((t) => t.createdByName)
+        .filter((m): m is string => Boolean(m && m.trim()))
+    )
+  );
+  const allUniqueModes = Array.from(
+    new Set(["UPI", "Cash", "Card", "Bank Transfer", "Cheque", ...transactions.map((t) => t.paymentMode || "UPI")])
+  );
+
   const filteredTransactions = transactions.filter((t) => {
     const matchesType = filter === "all" ? true : t.type === filter;
     const matchesMode =
       modeFilter === "All" ? true : (t.paymentMode || "UPI") === modeFilter;
-    const text = `${t.title || ""} ${t.category || ""} ${t.paymentMode || ""}`.toLowerCase();
+    const matchesCategory =
+      categoryFilter === "All" ? true : (t.category || "General") === categoryFilter;
+    const matchesSubCategory =
+      subCategoryFilter === "All" ? true : (t.subCategory || "") === subCategoryFilter;
+    const matchesMember =
+      memberFilter === "All" ? true : (t.createdByName || "") === memberFilter;
+    const text =
+      `${t.title || ""} ${t.category || ""} ${t.subCategory || ""} ${t.subSubCategory || ""} ${t.paymentMode || ""} ${t.createdByName || ""}`.toLowerCase();
     const matchesSearch = text.includes(searchQuery.toLowerCase());
-    return matchesType && matchesMode && matchesSearch;
+    return (
+      matchesType &&
+      matchesMode &&
+      matchesCategory &&
+      matchesSubCategory &&
+      matchesMember &&
+      matchesSearch
+    );
   });
 
   const totalIncome = transactions
@@ -343,7 +506,6 @@ export default function DashboardPage() {
         }
       >
         <div className="space-y-4">
-          {/* Brand Logo + Collapse Toggle */}
           <div
             className={
               "flex items-center pb-2 " +
@@ -364,29 +526,31 @@ export default function DashboardPage() {
                   >
                     Money Manager
                   </h1>
-                  <p className="text-[11px] text-slate-400 mt-1">Finance Tracker</p>
+                  <span className="text-[11px] font-medium text-slate-400">
+                    Company Workspace
+                  </span>
                 </div>
               )}
             </div>
 
             <button
               type="button"
-              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              onClick={() => setSidebarCollapsed((c) => !c)}
               title={sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
               className={
-                "hidden md:flex items-center justify-center w-7 h-7 border rounded-lg text-xs transition cursor-pointer " +
+                "hidden md:flex w-8 h-8 rounded-lg border items-center justify-center text-xs font-bold transition cursor-pointer " +
                 (darkMode
                   ? "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300"
-                  : "bg-stone-100 hover:bg-stone-200/80 border-stone-200 text-stone-600")
+                  : "bg-stone-100 hover:bg-stone-200/70 border-stone-200 text-stone-600")
               }
             >
-              {sidebarCollapsed ? "▶" : "◀"}
+              {sidebarCollapsed ? "»" : "«"}
             </button>
 
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
-              className="md:hidden p-1.5 text-slate-400 hover:text-slate-200 rounded-lg"
+              className="md:hidden text-xs font-bold px-2 py-1 text-slate-400"
             >
               ✕
             </button>
@@ -394,18 +558,20 @@ export default function DashboardPage() {
 
           {sidebarCollapsed ? (
             <div className="flex flex-col items-center gap-3 pt-2">
-              <Link
-                href="/members"
-                title="Team Members & Roles"
-                className={
-                  "w-11 h-11 rounded-xl border flex items-center justify-center text-base transition " +
-                  (darkMode
-                    ? "bg-slate-800 hover:bg-slate-700 border-slate-700 text-teal-400"
-                    : "bg-stone-100 hover:bg-teal-50 border-stone-200 text-stone-700")
-                }
-              >
-                👥
-              </Link>
+              {canManageMembers && (
+                <Link
+                  href="/members"
+                  title="Team Members & Roles"
+                  className={
+                    "w-11 h-11 rounded-xl border flex items-center justify-center text-base transition " +
+                    (darkMode
+                      ? "bg-slate-800 hover:bg-slate-700 border-slate-700 text-teal-400"
+                      : "bg-stone-100 hover:bg-teal-50 border-stone-200 text-stone-700")
+                  }
+                >
+                  👥
+                </Link>
+              )}
 
               <button
                 type="button"
@@ -451,21 +617,21 @@ export default function DashboardPage() {
             </div>
           ) : (
             <>
-              {/* Members Management Navigation */}
-              <Link
-                href="/members"
-                className={
-                  "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition " +
-                  (darkMode
-                    ? "bg-teal-950/50 border-teal-800/70 text-teal-300 hover:bg-teal-950"
-                    : "bg-teal-50/90 border-teal-200/80 text-teal-800 hover:bg-teal-100/70")
-                }
-              >
-                <span>👥 Team Members & Roles</span>
-                <span className="text-[11px]">→</span>
-              </Link>
+              {canManageMembers && (
+                <Link
+                  href="/members"
+                  className={
+                    "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition " +
+                    (darkMode
+                      ? "bg-teal-950/50 border-teal-800/70 text-teal-300 hover:bg-teal-950"
+                      : "bg-teal-50/90 border-teal-200/80 text-teal-800 hover:bg-teal-100/70")
+                  }
+                >
+                  <span>👥 Team Members & Roles</span>
+                  <span className="text-[11px]">→</span>
+                </Link>
+              )}
 
-              {/* Dark / Light Theme Switcher */}
               <button
                 type="button"
                 onClick={toggleDarkMode}
@@ -482,7 +648,6 @@ export default function DashboardPage() {
                 </span>
               </button>
 
-              {/* 2x2 Expense by Mode */}
               <div
                 className={
                   "border rounded-2xl p-3.5 " +
@@ -495,7 +660,7 @@ export default function DashboardPage() {
                   Expense by Mode
                 </p>
                 <div className="grid grid-cols-2 gap-2">
-                  {(["UPI", "Cash", "Card", "Others"] as const).map((m) => (
+                  {(["UPI", "Cash", "Card", "Bank Transfer"] as const).map((m) => (
                     <div
                       key={m}
                       className={
@@ -519,7 +684,6 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Export Statement (.csv) */}
               <div
                 className={
                   "border rounded-2xl p-3.5 space-y-2.5 " +
@@ -632,13 +796,11 @@ export default function DashboardPage() {
             ) : (
               <div
                 className={
-                  "flex items-center gap-2.5 p-2.5 border rounded-xl " +
-                  (darkMode
-                    ? "bg-slate-800/70 border-slate-700"
-                    : "bg-stone-100/90 border-stone-200/70")
+                  "flex items-center gap-2.5 p-2 rounded-xl " +
+                  (darkMode ? "bg-slate-800/70" : "bg-stone-100/80")
                 }
               >
-                <div className="w-8 h-8 rounded-lg bg-teal-700 text-white font-bold text-xs flex items-center justify-center uppercase shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center uppercase shrink-0">
                   {user.name?.charAt(0) || "U"}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -703,12 +865,14 @@ export default function DashboardPage() {
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <Link
-              href="/members"
-              className="p-2 border rounded-lg text-xs font-semibold bg-teal-700 text-white border-teal-700"
-            >
-              👥
-            </Link>
+            {canManageMembers && (
+              <Link
+                href="/members"
+                className="p-2 border rounded-lg text-xs font-semibold bg-teal-700 text-white border-teal-700"
+              >
+                👥
+              </Link>
+            )}
             <button
               type="button"
               onClick={toggleDarkMode}
@@ -859,9 +1023,9 @@ export default function DashboardPage() {
                       <button
                         type="button"
                         onClick={resetForm}
-                        className="text-xs font-semibold text-slate-400 hover:text-slate-200 cursor-pointer"
+                        className="text-xs font-semibold text-rose-500 hover:underline cursor-pointer"
                       >
-                        Cancel
+                        Cancel Edit
                       </button>
                     )}
                   </div>
@@ -869,8 +1033,10 @@ export default function DashboardPage() {
                   <form onSubmit={handleSubmitTransaction} className="space-y-4">
                     <div
                       className={
-                        "grid grid-cols-2 gap-1.5 p-1 rounded-xl " +
-                        (darkMode ? "bg-slate-800" : "bg-stone-200/70")
+                        "grid grid-cols-2 gap-1.5 p-1 border rounded-xl " +
+                        (darkMode
+                          ? "bg-slate-800/80 border-slate-700"
+                          : "bg-stone-100 border-stone-200/70")
                       }
                     >
                       <button
@@ -880,12 +1046,12 @@ export default function DashboardPage() {
                           "py-2 text-xs font-semibold rounded-lg transition cursor-pointer " +
                           (formData.type === "expense"
                             ? darkMode
-                              ? "bg-slate-900 text-rose-400 shadow-sm"
-                              : "bg-[#FAF9F6] text-rose-700 shadow-sm"
-                            : "text-slate-400 hover:text-slate-600")
+                              ? "bg-slate-900 text-rose-400 shadow-xs"
+                              : "bg-white text-rose-700 shadow-xs"
+                            : "text-slate-400 hover:text-slate-200")
                         }
                       >
-                        Expense
+                        - Expense
                       </button>
                       <button
                         type="button"
@@ -894,23 +1060,23 @@ export default function DashboardPage() {
                           "py-2 text-xs font-semibold rounded-lg transition cursor-pointer " +
                           (formData.type === "income"
                             ? darkMode
-                              ? "bg-slate-900 text-teal-400 shadow-sm"
-                              : "bg-[#FAF9F6] text-teal-700 shadow-sm"
-                            : "text-slate-400 hover:text-slate-600")
+                              ? "bg-slate-900 text-teal-400 shadow-xs"
+                              : "bg-white text-teal-700 shadow-xs"
+                            : "text-slate-400 hover:text-slate-200")
                         }
                       >
-                        Income
+                        + Income
                       </button>
                     </div>
 
                     <div>
                       <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                        Title / Description
+                        Description
                       </label>
                       <input
                         type="text"
                         required
-                        placeholder="e.g. Grocery, Salary, Rent"
+                        placeholder="e.g., Office lunch, Client invoice..."
                         className={
                           "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
                           (darkMode
@@ -962,93 +1128,269 @@ export default function DashboardPage() {
                       </div>
                     </div>
 
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                          Category
-                        </label>
-                        {canCreateCategory && (
-                          <button
-                            type="button"
-                            onClick={() => setShowNewCatInput((v) => !v)}
-                            className="text-[11px] font-semibold text-teal-600 hover:underline cursor-pointer"
-                          >
-                            {showNewCatInput ? "Cancel" : "+ New Category"}
-                          </button>
+                     {/* Progressive Drill-Down Category & Manual Sub-Categories */}
+                    <div className="space-y-3">
+                      {/* LEVEL 1: Main Category Dropdown (Always Visible) */}
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            Category
+                          </label>
+                          <div className="flex items-center gap-2.5">
+                            {canCreateCategory && (
+                              <button
+                                type="button"
+                                onClick={() => setShowNewCatInput((v) => !v)}
+                                className="text-[11px] font-semibold text-teal-600 hover:underline cursor-pointer"
+                              >
+                                {showNewCatInput ? "Cancel" : "+ New"}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (showSubLevel) {
+                                  setShowSubLevel(false);
+                                  setShowSubSubLevel(false);
+                                  setFormData((p) => ({ ...p, subCategory: "", subSubCategory: "" }));
+                                } else {
+                                  setShowSubLevel(true);
+                                }
+                              }}
+                              className="text-[11px] font-semibold text-slate-500 hover:text-teal-600 hover:underline cursor-pointer"
+                            >
+                              {showSubLevel ? "− Hide Sub" : "+ Add Sub-Category"}
+                            </button>
+                          </div>
+                        </div>
+
+                        {showNewCatInput && canCreateCategory && (
+                          <div className="flex gap-1.5 mb-2">
+                            <input
+                              type="text"
+                              placeholder="New category name..."
+                              value={newCategoryName}
+                              onChange={(e) => setNewCategoryName(e.target.value)}
+                              className={
+                                "flex-1 px-3 py-1.5 border rounded-lg text-xs focus:outline-none focus:border-teal-600 " +
+                                (darkMode
+                                  ? "bg-slate-800 border-slate-700 text-slate-100"
+                                  : "bg-white border-stone-200 text-stone-800")
+                              }
+                            />
+                            <button
+                              type="button"
+                              disabled={catSaving}
+                              onClick={async () => {
+                                if (!newCategoryName.trim()) return;
+                                setCatSaving(true);
+                                try {
+                                  const res = await fetch("/api/categories", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({
+                                      type: formData.type,
+                                      name: newCategoryName.trim(),
+                                    }),
+                                  });
+                                  if (res.ok) {
+                                    const created = newCategoryName.trim();
+                                    setNewCategoryName("");
+                                    setShowNewCatInput(false);
+                                    await fetchCategories();
+                                    setFormData((p) => ({
+                                      ...p,
+                                      category: created,
+                                      subCategory: "",
+                                      subSubCategory: "",
+                                    }));
+                                  }
+                                } finally {
+                                  setCatSaving(false);
+                                }
+                              }}
+                              className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                            >
+                              {catSaving ? "..." : "Add"}
+                            </button>
+                          </div>
                         )}
+
+                        <div className="flex items-center gap-1.5">
+                          <div className="relative flex-1">
+                            <select
+                              className={
+                                "appearance-none w-full pl-3.5 pr-9 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition cursor-pointer " +
+                                (darkMode
+                                  ? "bg-slate-800/80 border-slate-700 text-slate-100 focus:bg-slate-800"
+                                  : "bg-stone-100/80 border-stone-200 text-stone-800 focus:bg-white")
+                              }
+                              value={formData.category}
+                              onChange={(e) =>
+                                setFormData({
+                                  ...formData,
+                                  category: e.target.value,
+                                })
+                              }
+                            >
+                              {availableCategories.map((cat) => (
+                                <option key={cat} value={cat}>
+                                  {cat}
+                                </option>
+                              ))}
+                            </select>
+                            <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-slate-400 text-xs">
+                              ▾
+                            </span>
+                          </div>
+                          {canDeleteCategory && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCategoryLevel("category")}
+                              title="Delete Custom Category"
+                              className="px-2.5 py-2.5 rounded-xl border border-rose-200/70 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs cursor-pointer"
+                            >
+                              🗑
+                            </button>
+                          )}
+                        </div>
                       </div>
 
-                      {showNewCatInput && canCreateCategory && (
-                        <div className="flex gap-1.5 mb-2">
-                          <input
-                            type="text"
-                            placeholder="Category name..."
-                            value={newCategoryName}
-                            onChange={(e) => setNewCategoryName(e.target.value)}
-                            className={
-                              "flex-1 px-3 py-1.5 border rounded-lg text-xs focus:outline-none focus:border-teal-600 " +
-                              (darkMode
-                                ? "bg-slate-800 border-slate-700 text-slate-100"
-                                : "bg-white border-stone-200 text-stone-800")
-                            }
-                          />
-                          <button
-                            type="button"
-                            disabled={catSaving}
-                            onClick={handleCreateCategory}
-                            className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-lg cursor-pointer"
-                          >
-                            {catSaving ? "..." : "Add"}
-                          </button>
+                                           {/* LEVEL 2: Manual Text Input for Sub-Category (With Delete/Close Button) */}
+                      {showSubLevel && (
+                        <div className="pl-3 border-l-2 border-teal-600/30 space-y-3">
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                                Sub-Category
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => setShowSubSubLevel(true)}
+                                className="text-[11px] font-semibold text-teal-600 hover:underline cursor-pointer"
+                              >
+                                + Add Sub-Category
+                              </button>
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                placeholder="Write sub-category (e.g., Client Lunch, Cab, Electricity)..."
+                                value={formData.subCategory}
+                                onChange={(e) =>
+                                  setFormData({ ...formData, subCategory: e.target.value })
+                                }
+                                className={
+                                  "flex-1 px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
+                                  (darkMode
+                                    ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
+                                    : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
+                                }
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowSubLevel(false);
+                                  setShowSubSubLevel(false);
+                                  setFormData((p) => ({
+                                    ...p,
+                                    subCategory: "",
+                                    subSubCategory: "",
+                                  }));
+                                }}
+                                title="Remove Sub-Category"
+                                className="px-2.5 py-2.5 rounded-xl border border-rose-200/70 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-bold cursor-pointer"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* LEVEL 3: Manual Text Input for Further Sub-Category (With Delete/Close Button) */}
+                          {showSubSubLevel && (
+                            <div className="pl-3 border-l-2 border-teal-600/20">
+                              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                                Further Sub-Category
+                              </label>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  placeholder="Write further detail (e.g., Airport Pickup, Team Meeting)..."
+                                  value={formData.subSubCategory}
+                                  onChange={(e) =>
+                                    setFormData({ ...formData, subSubCategory: e.target.value })
+                                  }
+                                  className={
+                                    "flex-1 px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
+                                    (darkMode
+                                      ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
+                                      : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowSubSubLevel(false);
+                                    setFormData((p) => ({ ...p, subSubCategory: "" }));
+                                  }}
+                                  title="Remove Further Sub-Category"
+                                  className="px-2.5 py-2.5 rounded-xl border border-rose-200/70 bg-rose-50/70 hover:bg-rose-100 text-rose-600 text-xs font-bold cursor-pointer"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
+                    </div>
 
+
+
+                    {/* Smart Payment Mode Dropdown + Custom Input for "Other" */}
+                    <div className="space-y-2">
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                        Payment Mode
+                      </label>
                       <div className="relative">
                         <select
+                          value={selectedModeOption}
+                          onChange={(e) => setSelectedModeOption(e.target.value)}
                           className={
                             "appearance-none w-full pl-3.5 pr-9 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition cursor-pointer " +
                             (darkMode
                               ? "bg-slate-800/80 border-slate-700 text-slate-100 focus:bg-slate-800"
                               : "bg-stone-100/80 border-stone-200 text-stone-800 focus:bg-white")
                           }
-                          value={formData.category}
-                          onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                         >
-                          {categories.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {cat}
-                            </option>
-                          ))}
+                          <option value="UPI">UPI</option>
+                          <option value="Cash">Cash</option>
+                          <option value="Card">Card</option>
+                          <option value="Bank Transfer">Bank Transfer</option>
+                          <option value="Cheque">Cheque</option>
+                          <option value="Other">Other (Custom)</option>
                         </select>
                         <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-slate-400 text-xs">
                           ▾
                         </span>
                       </div>
-                    </div>
 
-                    <div>
-                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                        Payment Mode
-                      </label>
-                      <div className="grid grid-cols-4 gap-1.5">
-                        {(["UPI", "Cash", "Card", "Others"] as const).map((mode) => (
-                          <button
-                            key={mode}
-                            type="button"
-                            onClick={() => setFormData({ ...formData, paymentMode: mode })}
-                            className={
-                              "py-2 text-xs font-semibold rounded-xl border transition cursor-pointer " +
-                              (formData.paymentMode === mode
-                                ? "bg-teal-700 text-white border-teal-700 shadow-xs"
-                                : darkMode
-                                ? "bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800"
-                                : "bg-stone-100/80 text-stone-600 border-stone-200 hover:bg-stone-200/70")
-                            }
-                          >
-                            {mode}
-                          </button>
-                        ))}
-                      </div>
+                      {selectedModeOption === "Other" && (
+                        <input
+                          type="text"
+                          required
+                          placeholder="Enter custom payment mode (e.g., NEFT, Petty Cash...)"
+                          value={customPaymentMode}
+                          onChange={(e) => setCustomPaymentMode(e.target.value)}
+                          className={
+                            "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
+                            (darkMode
+                              ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500"
+                              : "bg-white border-stone-300 text-stone-800 placeholder:text-stone-400")
+                          }
+                        />
+                      )}
                     </div>
 
                     <button
@@ -1107,34 +1449,90 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-2.5">
+              {/* Multi-Filter Row */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
                 <input
                   type="text"
-                  placeholder="Search by title, category or mode..."
+                  placeholder="Search title, category, member..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className={
-                    "flex-1 px-3.5 py-2 border rounded-xl text-xs focus:outline-none focus:border-teal-600 " +
+                    "sm:col-span-2 lg:col-span-1 px-3 py-2 border rounded-xl text-xs focus:outline-none focus:border-teal-600 " +
                     (darkMode
                       ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500"
                       : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400")
                   }
                 />
                 <select
+                  value={categoryFilter}
+                  onChange={(e) => {
+                    setCategoryFilter(e.target.value);
+                    setSubCategoryFilter("All");
+                  }}
+                  className={
+                    "px-2.5 py-2 border rounded-xl text-xs font-semibold cursor-pointer " +
+                    (darkMode
+                      ? "bg-slate-800/80 border-slate-700 text-slate-200"
+                      : "bg-stone-100/80 border-stone-200 text-stone-700")
+                  }
+                >
+                  <option value="All">All Categories</option>
+                  {allUniqueCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={subCategoryFilter}
+                  onChange={(e) => setSubCategoryFilter(e.target.value)}
+                  className={
+                    "px-2.5 py-2 border rounded-xl text-xs font-semibold cursor-pointer " +
+                    (darkMode
+                      ? "bg-slate-800/80 border-slate-700 text-slate-200"
+                      : "bg-stone-100/80 border-stone-200 text-stone-700")
+                  }
+                >
+                  <option value="All">All Sub-Categories</option>
+                  {allUniqueSubCategories.map((sub) => (
+                    <option key={sub} value={sub}>
+                      {sub}
+                    </option>
+                  ))}
+                </select>
+                                <select
+                  value={memberFilter}
+                  onChange={(e) => setMemberFilter(e.target.value)}
+                  className={
+                    "px-2.5 py-2 border rounded-xl text-xs font-semibold cursor-pointer " +
+                    (darkMode
+                      ? "bg-slate-800/80 border-slate-700 text-slate-200"
+                      : "bg-stone-100/80 border-stone-200 text-stone-700")
+                  }
+                >
+                  <option value="All">All Members</option>
+                  {allUniqueMembers.map((m) => (
+                    <option key={m} value={m}>
+                      By: {m}
+                    </option>
+                  ))}
+                </select>
+                <select
                   value={modeFilter}
                   onChange={(e) => setModeFilter(e.target.value)}
                   className={
-                    "px-3 py-2 border rounded-xl text-xs font-semibold cursor-pointer " +
+                    "px-2.5 py-2 border rounded-xl text-xs font-semibold cursor-pointer " +
                     (darkMode
                       ? "bg-slate-800/80 border-slate-700 text-slate-200"
                       : "bg-stone-100/80 border-stone-200 text-stone-700")
                   }
                 >
                   <option value="All">All Modes</option>
-                  <option value="UPI">UPI</option>
-                  <option value="Cash">Cash</option>
-                  <option value="Card">Card</option>
-                  <option value="Others">Others</option>
+                  {allUniqueModes.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -1162,6 +1560,14 @@ export default function DashboardPage() {
                           year: "numeric",
                         })
                       : "";
+
+                    const categoryPath = [
+                      item.category || "General",
+                      item.subCategory,
+                      item.subSubCategory,
+                    ]
+                      .filter(Boolean)
+                      .join(" › ");
 
                     return (
                       <div
@@ -1194,7 +1600,9 @@ export default function DashboardPage() {
                               {item.title || item.description || "Transaction"}
                             </p>
                             <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400 mt-1">
-                              <span>{item.category || "General"}</span>
+                              <span className="font-medium text-teal-600">
+                                {categoryPath}
+                              </span>
                               <span>•</span>
                               <span
                                 className={
@@ -1209,6 +1617,24 @@ export default function DashboardPage() {
                               {formattedDate && (
                                 <span className="text-[11px] text-slate-400">
                                   • {formattedDate}
+                                </span>
+                              )}
+                              {item.createdByName && (
+                                <span
+                                  className={
+                                    "px-2 py-0.5 text-[11px] font-medium rounded-md " +
+                                    (darkMode
+                                      ? "bg-slate-800 text-slate-300"
+                                      : "bg-stone-200/80 text-stone-700")
+                                  }
+                                >
+                                  👤 Added by {item.createdByName}
+                                  {item.createdByRole ? ` (${item.createdByRole})` : ""}
+                                </span>
+                              )}
+                              {item.updatedByName && (
+                                <span className="text-[11px] text-amber-600 font-medium">
+                                  • ✎ Edited by {item.updatedByName}
                                 </span>
                               )}
                             </div>
