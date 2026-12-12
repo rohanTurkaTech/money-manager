@@ -33,6 +33,8 @@ jobs:
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
+            mkdir -p ~/money-manager
+            printf "%s\n" "${{ secrets.ENV_FILE }}" > ~/money-manager/.env
             sudo docker pull ${{ secrets.DOCKERHUB_USERNAME }}/money-manager:latest
             sudo docker stop money-manager-docker || true
             sudo docker rm money-manager-docker || true
