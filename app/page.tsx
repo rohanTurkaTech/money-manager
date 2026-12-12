@@ -1,5 +1,5 @@
 "use client";
-
+import AiExpenseChatbot from "@/components/AiExpenseChatbot";
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -781,7 +781,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Bottom Profile + Role Badge + Logout */}
+         {/* Bottom Profile + Role Badge + Login/Logout */}
         <div
           className={
             "pt-3 mt-4 border-t " +
@@ -789,60 +789,77 @@ export default function DashboardPage() {
             (sidebarCollapsed ? "flex flex-col items-center gap-2.5" : "space-y-2")
           }
         >
-          {user &&
-            (sidebarCollapsed ? (
-              <div
-                title={`${user.name} (${userRole.toUpperCase()})`}
-                className="w-10 h-10 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center uppercase cursor-default"
-              >
-                {user.name?.charAt(0) || "U"}
-              </div>
-            ) : (
-              <div
-                className={
-                  "flex items-center gap-2.5 p-2 rounded-xl " +
-                  (darkMode ? "bg-slate-800/70" : "bg-stone-100/80")
-                }
-              >
-                <div className="w-9 h-9 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center uppercase shrink-0">
+          {!user ? (
+            <Link
+              href="/login"
+              title="Login Account"
+              className={
+                (sidebarCollapsed
+                  ? "w-10 h-10 flex items-center justify-center text-sm font-bold "
+                  : "w-full py-2.5 text-xs font-semibold flex items-center justify-center ") +
+                "bg-teal-700 hover:bg-teal-800 text-white rounded-xl transition"
+              }
+            >
+              {sidebarCollapsed ? "→" : "Login Account"}
+            </Link>
+          ) : (
+            <>
+              {sidebarCollapsed ? (
+                <div
+                  title={`${user.name} (${userRole.toUpperCase()})`}
+                  className="w-10 h-10 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center uppercase cursor-default"
+                >
                   {user.name?.charAt(0) || "U"}
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <p
-                      className={
-                        "text-xs font-bold truncate " +
-                        (darkMode ? "text-slate-100" : "text-stone-800")
-                      }
-                    >
-                      {user.name}
-                    </p>
-                    <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-teal-700/15 text-teal-600 shrink-0">
-                      {userRole}
-                    </span>
+              ) : (
+                <div
+                  className={
+                    "flex items-center gap-2.5 p-2 rounded-xl " +
+                    (darkMode ? "bg-slate-800/70" : "bg-stone-100/80")
+                  }
+                >
+                  <div className="w-9 h-9 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center uppercase shrink-0">
+                    {user.name?.charAt(0) || "U"}
                   </div>
-                  <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p
+                        className={
+                          "text-xs font-bold truncate " +
+                          (darkMode ? "text-slate-100" : "text-stone-800")
+                        }
+                      >
+                        {user.name}
+                      </p>
+                      <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-teal-700/15 text-teal-600 shrink-0">
+                        {userRole}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+                  </div>
                 </div>
-              </div>
-            ))}
+              )}
 
-          <button
-            onClick={handleLogout}
-            title="Logout Account"
-            className={
-              (sidebarCollapsed
-                ? "w-10 h-10 flex items-center justify-center text-sm font-bold "
-                : "w-full py-2 text-xs font-semibold ") +
-              "border rounded-xl transition cursor-pointer " +
-              (darkMode
-                ? "bg-slate-800 hover:bg-rose-950/60 text-slate-300 hover:text-rose-400 border-slate-700"
-                : "bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border-stone-200")
-            }
-          >
-            {sidebarCollapsed ? "⎋" : "Logout Account"}
-          </button>
+              <button
+                onClick={handleLogout}
+                title="Logout Account"
+                className={
+                  (sidebarCollapsed
+                    ? "w-10 h-10 flex items-center justify-center text-sm font-bold "
+                    : "w-full py-2 text-xs font-semibold ") +
+                  "border rounded-xl transition cursor-pointer " +
+                  (darkMode
+                    ? "bg-slate-800 hover:bg-rose-950/60 text-slate-300 hover:text-rose-400 border-slate-700"
+                    : "bg-stone-100 hover:bg-rose-50 text-stone-600 hover:text-rose-700 border-stone-200")
+                }
+              >
+                {sidebarCollapsed ? "⎋" : "Logout Account"}
+              </button>
+            </>
+          )}
         </div>
       </aside>
+
 
       {/* Right Main Area */}
       <div className="flex-1 flex flex-col min-w-0">
@@ -1695,6 +1712,8 @@ export default function DashboardPage() {
           </section>
         </main>
       </div>
+      <AiExpenseChatbot darkMode={darkMode} onTransactionAdded={fetchTransactions} />
     </div>
   );
 }
+
