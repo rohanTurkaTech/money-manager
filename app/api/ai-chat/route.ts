@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { TransactionModel } from "@/models/Transaction";
+import AuditLog from "@/models/AuditLog";
 import { getAuthSession } from "@/lib/auth";
 import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
 
@@ -60,13 +61,13 @@ Expense Categories: ${expenseCategories}
 Income Categories: ${incomeCategories}
 
 STRICT INTENT RULES:
-1. "delete_transaction": If the user asks to DELETE or REMOVE any transaction(s) (e.g., "delete", "dlt", "remove", "hatao"):
+1. "delete_transaction": If the user asks to DELETE or REMOVE any transaction(s):
    - NEVER set intent="create_transaction"!
    - Put matching transaction IDs from the list above into "deleteIds".
-2. "update_transaction": If the user asks to EDIT, UPDATE, or CHANGE an existing transaction (e.g., "change amount of tea to 50", "update my last entry to 300"):
-   - Pick the matching transaction ID from the list above into "updateId" and fill updated fields inside "transaction".
-3. "create_transaction": ONLY if the user explicitly wants to ADD/RECORD a new expense or income (e.g., "spent 20 on tea", "received 5000"):
-   - Extract transaction details into "transaction".
+2. "update_transaction": If the user asks to EDIT, UPDATE, or CHANGE an existing transaction:
+   - Pick the matching transaction ID from the list above into "updateId" and put updated fields as the first item of "transactions".
+3. "create_transaction": If the user describes ONE OR MULTIPLE new expenses/incomes in the same message (e.g., "travelling 100rs and lunch 200rs"):
+   - Extract EVERY single transaction as a separate object inside the "transactions" array!
 4. "chat": For questions, summaries, greetings, or unclear requests.
 
 Return JSON strictly in this schema:
@@ -75,15 +76,17 @@ Return JSON strictly in this schema:
   "reply": "short helpful message",
   "deleteIds": ["id1"],
   "updateId": "id1",
-  "transaction": {
-    "type": "expense" | "income",
-    "amount": number,
-    "title": "clean item description",
-    "category": "best matching category from list",
-    "subCategory": "sub-category if mentioned else empty string",
-    "paymentMode": "UPI | Cash | Card | Bank Transfer | Cheque | custom",
-    "date": "YYYY-MM-DD"
-  }
+  "transactions": [
+    {
+      "type": "expense" | "income",
+      "amount": number,
+      "title": "clean item description",
+      "category": "best matching category from list",
+      "subCategory": "sub-category if mentioned else empty string",
+      "paymentMode": "UPI | Cash | Card | Bank Transfer | Cheque | custom",
+      "date": "YYYY-MM-DD"
+    }
+  ]
 }`;
 
     const endpoint = `https://api.${"openai.com"}/v1/chat/completions`;
@@ -114,7 +117,7 @@ Return JSON strictly in this schema:
     const content = openAiData.choices?.[0]?.message?.content || "{}";
     const parsed = JSON.parse(content);
 
-    // 1. DELETE INTENT: Strictly Admin & Manager ONLY (Employees cannot delete even their own entries)
+    // 1. DELETE INTENT (Admin & Manager only)
     if (parsed.intent === "delete_transaction") {
       if (session.role !== "admin" && session.role !== "manager") {
         return NextResponse.json(
@@ -137,10 +140,26 @@ Return JSON strictly in this schema:
         );
       }
 
+      const toDelete = await TransactionModel.find({
+        _id: { $in: ids },
+        userId: { $in: [session.workspaceId, session.userId] },
+      });
+
       const result = await TransactionModel.deleteMany({
         _id: { $in: ids },
         userId: { $in: [session.workspaceId, session.userId] },
       });
+
+      for (const d of toDelete) {
+        await AuditLog.create({
+          workspaceId: session.workspaceId,
+          action: "DELETE",
+          summary: `Deleted ${d.type}: "${d.title}" (₹${d.amount}) via AI`,
+          beforeData: `${d.title} • ₹${d.amount} • ${d.category} • ${d.paymentMode}`,
+          actorName: session.name,
+          actorRole: session.role,
+        });
+      }
 
       return NextResponse.json(
         {
@@ -151,7 +170,7 @@ Return JSON strictly in this schema:
       );
     }
 
-    // 2. UPDATE INTENT: Admin & Manager can edit any; Employee can ONLY edit their own entries
+    // 2. UPDATE INTENT
     if (parsed.intent === "update_transaction") {
       if (session.role === "guest") {
         return NextResponse.json(
@@ -166,10 +185,7 @@ Return JSON strictly in this schema:
       const targetId = parsed.updateId;
       if (!targetId) {
         return NextResponse.json(
-          {
-            reply: "Please specify which transaction you want to update (e.g., title or amount).",
-            created: false,
-          },
+          { reply: "Please specify which transaction you want to update.", created: false },
           { status: 200 }
         );
       }
@@ -203,7 +219,9 @@ Return JSON strictly in this schema:
         }
       }
 
-      const tx = parsed.transaction || {};
+      const beforeSnapshot = `${existing.title} • ₹${existing.amount} • ${existing.category} • ${existing.paymentMode}`;
+      const tx = Array.isArray(parsed.transactions) ? parsed.transactions[0] : parsed.transaction || {};
+
       if (tx.title) {
         existing.title = tx.title;
         existing.description = tx.title;
@@ -220,6 +238,17 @@ Return JSON strictly in this schema:
 
       await existing.save();
 
+      const afterSnapshot = `${existing.title} • ₹${existing.amount} • ${existing.category} • ${existing.paymentMode}`;
+      await AuditLog.create({
+        workspaceId: session.workspaceId,
+        action: "UPDATE",
+        summary: `Edited ${existing.type}: "${existing.title}" via AI`,
+        beforeData: beforeSnapshot,
+        afterData: afterSnapshot,
+        actorName: session.name,
+        actorRole: session.role,
+      });
+
       return NextResponse.json(
         {
           reply: `✏️ Updated ${existing.type}: ${existing.title} — ₹${existing.amount.toLocaleString("en-IN")} (${existing.paymentMode})`,
@@ -229,7 +258,7 @@ Return JSON strictly in this schema:
       );
     }
 
-    // 3. CREATE INTENT: Admin, Manager, Employee
+    // 3. CREATE INTENT (Supports SINGLE or MULTIPLE entries in one prompt)
     if (parsed.intent === "create_transaction") {
       if (session.role === "guest") {
         return NextResponse.json(
@@ -241,38 +270,60 @@ Return JSON strictly in this schema:
         );
       }
 
-      const tx = parsed.transaction;
-      if (!tx || !tx.amount || Number(tx.amount) <= 0) {
+      const txList = Array.isArray(parsed.transactions)
+        ? parsed.transactions
+        : parsed.transaction
+        ? [parsed.transaction]
+        : [];
+
+      const validItems = txList.filter((t: { amount?: number }) => t && Number(t.amount) > 0);
+      if (validItems.length === 0) {
         return NextResponse.json(
           {
-            reply: "Please mention a valid amount, e.g. '20 rs spent on tea via UPI'.",
+            reply: "Please mention valid amount(s), e.g. 'Travel 100rs and Lunch 200rs'.",
             created: false,
           },
           { status: 200 }
         );
       }
 
-      const saved = await TransactionModel.create({
-        userId: session.workspaceId,
-        title: tx.title || message.trim(),
-        description: tx.title || message.trim(),
-        amount: Number(tx.amount),
-        type: tx.type === "income" ? "income" : "expense",
-        category: tx.category || "General",
-        subCategory: tx.subCategory || "",
-        subSubCategory: "",
-        paymentMode: tx.paymentMode || "UPI",
-        date: tx.date ? new Date(tx.date) : new Date(),
-        createdById: session.userId,
-        createdByName: session.name,
-        createdByRole: session.role,
-      });
+      const createdLines: string[] = [];
+
+      for (const tx of validItems) {
+        const saved = await TransactionModel.create({
+          userId: session.workspaceId,
+          title: tx.title || message.trim(),
+          description: tx.title || message.trim(),
+          amount: Number(tx.amount),
+          type: tx.type === "income" ? "income" : "expense",
+          category: tx.category || "General",
+          subCategory: tx.subCategory || "",
+          subSubCategory: "",
+          paymentMode: tx.paymentMode || "UPI",
+          date: tx.date ? new Date(tx.date) : new Date(),
+          createdById: session.userId,
+          createdByName: session.name,
+          createdByRole: session.role,
+        });
+
+        await AuditLog.create({
+          workspaceId: session.workspaceId,
+          action: "CREATE",
+          summary: `Added ${saved.type}: "${saved.title}" (₹${saved.amount}) via AI`,
+          afterData: `${saved.title} • ₹${saved.amount} • ${saved.category} • ${saved.paymentMode}`,
+          actorName: session.name,
+          actorRole: session.role,
+        });
+
+        createdLines.push(
+          `• ${saved.title} — ₹${saved.amount.toLocaleString("en-IN")} (${saved.category} • ${saved.paymentMode})`
+        );
+      }
 
       return NextResponse.json(
         {
-          reply: `✅ Added ${saved.type}: ${saved.title} — ₹${saved.amount.toLocaleString("en-IN")} (${saved.category}${saved.subCategory ? ` › ${saved.subCategory}` : ""} • ${saved.paymentMode})`,
+          reply: `✅ Added ${createdLines.length} transaction(s):\n${createdLines.join("\n")}`,
           created: true,
-          transaction: saved,
         },
         { status: 201 }
       );
