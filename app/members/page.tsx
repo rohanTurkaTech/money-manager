@@ -15,11 +15,16 @@ interface Member {
 }
 
 const ROLE_PERMISSIONS: Record<Role, string> = {
-  admin: "Full access to all features, members, categories, and settings.",
-  manager: "Can add employees/guests, create multiple categories, and edit or delete any entry.",
-  employee: "Can add, edit, and update Money Manager entries (cannot delete entries or manage members).",
-  guest: "Read-only access (can view entries; cannot add, edit, or delete).",
+  admin:
+    "Full access to all features, members, categories, Edit & Activity History, and settings.",
+  manager:
+    "Can add employees/guests, view Edit & Activity History, manage categories, and edit or delete any entry.",
+  employee:
+    "Can add entries and edit/update only their own entries (cannot delete any entries, view audit history, or manage members).",
+  guest:
+    "Read-only access (can view workspace entries; cannot add, edit, or delete).",
 };
+
 
 export default function MembersPage() {
   const router = useRouter();

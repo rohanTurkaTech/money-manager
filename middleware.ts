@@ -12,7 +12,13 @@ export function middleware(request: NextRequest) {
     pathname.startsWith("/verify-otp") ||
     pathname.startsWith("/reset-password");
 
-  if (!token && (pathname === "/" || pathname.startsWith("/members"))) {
+  if (
+    !token &&
+    (pathname === "/" ||
+      pathname.startsWith("/members") ||
+      pathname.startsWith("/audit-logs") ||
+      pathname.startsWith("/analytics"))
+  ) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
@@ -24,5 +30,15 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/members", "/login", "/register", "/forgot-password", "/verify-otp", "/reset-password"],
+  matcher: [
+    "/",
+    "/members",
+    "/audit-logs",
+    "/analytics",
+    "/login",
+    "/register",
+    "/forgot-password",
+    "/verify-otp",
+    "/reset-password",
+  ],
 };

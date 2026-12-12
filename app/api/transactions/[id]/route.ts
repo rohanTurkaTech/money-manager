@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { TransactionModel } from "@/models/Transaction";
+import AuditLog from "@/models/AuditLog";
 import { getAuthSession } from "@/lib/auth";
 
 export async function PUT(
@@ -33,8 +34,10 @@ export async function PUT(
 
     // Employee sirf apni khud ki banayi hui transaction edit kar sakta hai
     if (session.role === "employee") {
-      const isOwnerById = existing.createdById && existing.createdById.toString() === session.userId;
-      const isOwnerByName = !existing.createdById && existing.createdByName === session.name;
+      const isOwnerById =
+        existing.createdById && existing.createdById.toString() === session.userId;
+      const isOwnerByName =
+        !existing.createdById && existing.createdByName === session.name;
       if (!isOwnerById && !isOwnerByName) {
         return NextResponse.json(
           { error: "Forbidden: Employees can only edit their own transactions." },
@@ -42,6 +45,8 @@ export async function PUT(
         );
       }
     }
+
+    const beforeSnapshot = `${existing.title} • ₹${existing.amount} • ${existing.category} • ${existing.paymentMode}`;
 
     existing.title = body.title;
     existing.description = body.title;
@@ -59,6 +64,19 @@ export async function PUT(
     existing.updatedByRole = session.role;
 
     await existing.save();
+
+    const afterSnapshot = `${existing.title} • ₹${existing.amount} • ${existing.category} • ${existing.paymentMode}`;
+
+    await AuditLog.create({
+      workspaceId: session.workspaceId,
+      action: "UPDATE",
+      summary: `Edited ${existing.type}: "${existing.title}"`,
+      beforeData: beforeSnapshot,
+      afterData: afterSnapshot,
+      actorName: session.name,
+      actorRole: session.role,
+    });
+
     return NextResponse.json(existing, { status: 200 });
   } catch (error) {
     console.error("UPDATE TRANSACTION ERROR:", error);
@@ -74,6 +92,7 @@ export async function DELETE(
     const session = await getAuthSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+    // Strictly Admin and Manager only (Employees cannot delete even their own entries)
     if (session.role !== "admin" && session.role !== "manager") {
       return NextResponse.json(
         { error: "Forbidden: Only Admin and Manager can delete entries." },
@@ -92,6 +111,15 @@ export async function DELETE(
     if (!deleted) {
       return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
     }
+
+    await AuditLog.create({
+      workspaceId: session.workspaceId,
+      action: "DELETE",
+      summary: `Deleted ${deleted.type}: "${deleted.title}" (₹${deleted.amount})`,
+      beforeData: `${deleted.title} • ₹${deleted.amount} • ${deleted.category} • ${deleted.paymentMode}`,
+      actorName: session.name,
+      actorRole: session.role,
+    });
 
     return NextResponse.json({ message: "Deleted successfully" }, { status: 200 });
   } catch (error) {

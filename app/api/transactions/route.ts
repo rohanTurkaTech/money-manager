@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { TransactionModel } from "@/models/Transaction";
+import AuditLog from "@/models/AuditLog";
 import { getAuthSession } from "@/lib/auth";
 
 export async function GET() {
@@ -52,6 +53,15 @@ export async function POST(req: Request) {
       createdById: session.userId,
       createdByName: session.name,
       createdByRole: session.role,
+    });
+
+    await AuditLog.create({
+      workspaceId: session.workspaceId,
+      action: "CREATE",
+      summary: `Added ${transaction.type}: "${transaction.title}" (₹${transaction.amount})`,
+      afterData: `${transaction.title} • ₹${transaction.amount} • ${transaction.category} • ${transaction.paymentMode}`,
+      actorName: session.name,
+      actorRole: session.role,
     });
 
     return NextResponse.json(transaction, { status: 201 });

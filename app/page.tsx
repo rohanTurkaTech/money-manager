@@ -1,4 +1,5 @@
 "use client";
+import SidebarPieChart from "@/components/SidebarPieChart";
 import AiExpenseChatbot from "@/components/AiExpenseChatbot";
 import { useState, useEffect } from "react";
 import Link from "next/link";
@@ -479,11 +480,6 @@ export default function DashboardPage() {
 
   const totalBalance = totalIncome - totalExpense;
 
-  const getModeTotal = (mode: string) =>
-    transactions
-      .filter((t) => t.type === "expense" && (t.paymentMode || "UPI") === mode)
-      .reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
-
   return (
     <div
       className={
@@ -591,19 +587,21 @@ export default function DashboardPage() {
                 {darkMode ? "☀️" : "🌙"}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed(false)}
-                title="Expense by Mode"
-                className={
-                  "w-11 h-11 rounded-xl border flex items-center justify-center text-base transition cursor-pointer " +
-                  (darkMode
-                    ? "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
-                    : "bg-stone-100 hover:bg-teal-50 border-stone-200 text-stone-700")
-                }
-              >
-                💳
-              </button>
+                  {canManageMembers && (
+                <Link
+                  href="/audit-logs"
+                  title="Edit & Activity History"
+                  className={
+                    "w-11 h-11 rounded-xl border flex items-center justify-center text-base transition " +
+                    (darkMode
+                      ? "bg-slate-800 hover:bg-slate-700 border-slate-700 text-amber-400"
+                      : "bg-stone-100 hover:bg-amber-50 border-stone-200 text-stone-700")
+                  }
+                >
+                  📜
+                </Link>
+              )}
+
 
               <button
                 type="button"
@@ -622,19 +620,34 @@ export default function DashboardPage() {
           ) : (
             <>
               {canManageMembers && (
-                <Link
-                  href="/members"
-                  className={
-                    "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition " +
-                    (darkMode
-                      ? "bg-teal-950/50 border-teal-800/70 text-teal-300 hover:bg-teal-950"
-                      : "bg-teal-50/90 border-teal-200/80 text-teal-800 hover:bg-teal-100/70")
-                  }
-                >
-                  <span>👥 Team Members & Roles</span>
-                  <span className="text-[11px]">→</span>
-                </Link>
-              )}
+  <div className="space-y-2">
+    <Link
+      href="/members"
+      className={
+        "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition " +
+        (darkMode
+          ? "bg-teal-950/50 border-teal-800/70 text-teal-300 hover:bg-teal-950"
+          : "bg-teal-50/90 border-teal-200/80 text-teal-800 hover:bg-teal-100/70")
+      }
+    >
+      <span>👥 Team Members & Roles</span>
+      <span className="text-[11px]">→</span>
+    </Link>
+    <Link
+      href="/audit-logs"
+      className={
+        "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition " +
+        (darkMode
+          ? "bg-amber-950/40 border-amber-800/60 text-amber-300 hover:bg-amber-950/70"
+          : "bg-amber-50/90 border-amber-200/80 text-amber-800 hover:bg-amber-100/70")
+      }
+    >
+      <span>📜 Edit & Activity History</span>
+      <span className="text-[11px]">→</span>
+    </Link>
+  </div>
+)}
+
 
               <button
                 type="button"
@@ -651,42 +664,14 @@ export default function DashboardPage() {
                   {darkMode ? "ON" : "OFF"}
                 </span>
               </button>
+                                      <SidebarPieChart
+             totalBalance={totalBalance}
+             totalIncome={totalIncome}
+             totalExpense={totalExpense}
+             darkMode={darkMode}
+           />
 
-              <div
-                className={
-                  "border rounded-2xl p-3.5 " +
-                  (darkMode
-                    ? "bg-slate-800/50 border-slate-800"
-                    : "bg-stone-100/80 border-stone-200/70")
-                }
-              >
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
-                  Expense by Mode
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {(["UPI", "Cash", "Card", "Bank"] as const).map((m) => (
-                    <div
-                      key={m}
-                      className={
-                        "border rounded-xl px-2.5 py-2 " +
-                        (darkMode
-                          ? "bg-slate-900 border-slate-800"
-                          : "bg-[#FAF9F6] border-stone-200/70")
-                      }
-                    >
-                      <p className="text-[10px] font-medium text-slate-400">{m}</p>
-                      <p
-                        className={
-                          "text-xs font-bold mt-0.5 " +
-                          (darkMode ? "text-slate-100" : "text-stone-800")
-                        }
-                      >
-                        ₹{getModeTotal(m).toLocaleString("en-IN")}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
+
 
               <div
                 className={
@@ -1009,6 +994,7 @@ export default function DashboardPage() {
               <p className="text-xs text-slate-400 mt-1.5">Total spending recorded</p>
             </div>
           </section>
+
 
           {/* Form + History Grid */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

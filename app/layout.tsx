@@ -16,11 +16,15 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return (
-    <html lang="en">
-      <body className={`${jakarta.className} bg-slate-50 text-slate-900 antialiased`}>
+    return (
+    <html lang="en" suppressHydrationWarning>
+      <body
+        suppressHydrationWarning
+        className={`${jakarta.className} bg-slate-50 text-slate-900 antialiased`}
+      >
         {children}
       </body>
     </html>
   );
+
 }
