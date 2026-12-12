@@ -35,7 +35,7 @@ interface UserProfile {
 }
 
 
-const STANDARD_PAYMENT_MODES = ["UPI", "Cash", "Card", "Bank Transfer", "Cheque"] as const;
+const STANDARD_PAYMENT_MODES = ["UPI", "Cash", "Card", "Bank", "Cheque"] as const;
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -443,7 +443,7 @@ export default function DashboardPage() {
     )
   );
   const allUniqueModes = Array.from(
-    new Set(["UPI", "Cash", "Card", "Bank Transfer", "Cheque", ...transactions.map((t) => t.paymentMode || "UPI")])
+    new Set(["UPI", "Cash", "Card", "Bank", "Cheque", ...transactions.map((t) => t.paymentMode || "UPI")])
   );
 
   const filteredTransactions = transactions.filter((t) => {
@@ -664,7 +664,7 @@ export default function DashboardPage() {
                   Expense by Mode
                 </p>
                 <div className="grid grid-cols-2 gap-2">
-                  {(["UPI", "Cash", "Card", "Bank Transfer"] as const).map((m) => (
+                  {(["UPI", "Cash", "Card", "Bank"] as const).map((m) => (
                     <div
                       key={m}
                       className={
@@ -1371,7 +1371,7 @@ export default function DashboardPage() {
                           <option value="UPI">UPI</option>
                           <option value="Cash">Cash</option>
                           <option value="Card">Card</option>
-                          <option value="Bank Transfer">Bank Transfer</option>
+                          <option value="Bank">Bank</option>
                           <option value="Cheque">Cheque</option>
                           <option value="Other">Other (Custom)</option>
                         </select>
