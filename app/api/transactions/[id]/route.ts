@@ -22,30 +22,44 @@ export async function PUT(
     const body = await req.json();
     await connectDB();
 
-        const updated = await TransactionModel.findOneAndUpdate(
-      { _id: id, userId: { $in: [session.workspaceId, session.userId] } },
-      {
-        title: body.title,
-        description: body.title,
-        amount: Number(body.amount),
-        type: body.type,
-        category: body.category,
-        subCategory: typeof body.subCategory === "string" ? body.subCategory.trim() : "",
-        subSubCategory: typeof body.subSubCategory === "string" ? body.subSubCategory.trim() : "",
-        paymentMode: typeof body.paymentMode === "string" && body.paymentMode.trim() ? body.paymentMode.trim() : "UPI",
-        date: body.date ? new Date(body.date) : new Date(),
-        updatedByName: session.name,
-        updatedByRole: session.role,
-      },
-      { new: true }
-    );
+    const existing = await TransactionModel.findOne({
+      _id: id,
+      userId: { $in: [session.workspaceId, session.userId] },
+    });
 
-
-    if (!updated) {
+    if (!existing) {
       return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
     }
 
-    return NextResponse.json(updated, { status: 200 });
+    // Employee sirf apni khud ki banayi hui transaction edit kar sakta hai
+    if (session.role === "employee") {
+      const isOwnerById = existing.createdById && existing.createdById.toString() === session.userId;
+      const isOwnerByName = !existing.createdById && existing.createdByName === session.name;
+      if (!isOwnerById && !isOwnerByName) {
+        return NextResponse.json(
+          { error: "Forbidden: Employees can only edit their own transactions." },
+          { status: 403 }
+        );
+      }
+    }
+
+    existing.title = body.title;
+    existing.description = body.title;
+    existing.amount = Number(body.amount);
+    existing.type = body.type;
+    existing.category = body.category;
+    existing.subCategory = typeof body.subCategory === "string" ? body.subCategory.trim() : "";
+    existing.subSubCategory = typeof body.subSubCategory === "string" ? body.subSubCategory.trim() : "";
+    existing.paymentMode =
+      typeof body.paymentMode === "string" && body.paymentMode.trim()
+        ? body.paymentMode.trim()
+        : "UPI";
+    existing.date = body.date ? new Date(body.date) : new Date();
+    existing.updatedByName = session.name;
+    existing.updatedByRole = session.role;
+
+    await existing.save();
+    return NextResponse.json(existing, { status: 200 });
   } catch (error) {
     console.error("UPDATE TRANSACTION ERROR:", error);
     return NextResponse.json({ error: "Failed to update transaction" }, { status: 500 });

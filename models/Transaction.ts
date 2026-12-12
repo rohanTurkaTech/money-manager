@@ -11,6 +11,7 @@ export interface ITransaction extends Document {
   subSubCategory?: string;
   paymentMode: string;
   date: Date;
+  createdById?: mongoose.Types.ObjectId;
   createdByName?: string;
   createdByRole?: string;
   updatedByName?: string;
@@ -37,6 +38,7 @@ const TransactionSchema = new Schema<ITransaction>(
       trim: true,
     },
     date: { type: Date, default: Date.now },
+    createdById: { type: Schema.Types.ObjectId, ref: "User" },
     createdByName: { type: String },
     createdByRole: { type: String },
     updatedByName: { type: String },

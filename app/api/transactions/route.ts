@@ -49,6 +49,7 @@ export async function POST(req: Request) {
           ? body.paymentMode.trim()
           : "UPI",
       date: body.date ? new Date(body.date) : new Date(),
+      createdById: session.userId,
       createdByName: session.name,
       createdByRole: session.role,
     });

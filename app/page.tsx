@@ -17,6 +17,7 @@ interface Transaction {
   paymentMode?: string;
   date?: string;
   createdAt?: string;
+  createdById?: string;
   createdByName?: string;
   createdByRole?: string;
   updatedByName?: string;
@@ -26,10 +27,13 @@ interface Transaction {
 type UserRole = "admin" | "manager" | "employee" | "guest";
 
 interface UserProfile {
+  _id?: string;
+  id?: string;
   name: string;
   email: string;
   role?: UserRole;
 }
+
 
 const STANDARD_PAYMENT_MODES = ["UPI", "Cash", "Card", "Bank Transfer", "Cheque"] as const;
 
@@ -1561,6 +1565,14 @@ export default function DashboardPage() {
                         })
                       : "";
 
+                                        const currentUserId = user?._id || user?.id;
+                    const canEditThisItem =
+                      userRole === "admin" ||
+                      userRole === "manager" ||
+                      (userRole === "employee" &&
+                        ((item.createdById && currentUserId && item.createdById === currentUserId) ||
+                          (!item.createdById && item.createdByName === user?.name)));
+
                     const categoryPath = [
                       item.category || "General",
                       item.subCategory,
@@ -1570,6 +1582,7 @@ export default function DashboardPage() {
                       .join(" › ");
 
                     return (
+
                       <div
                         key={item._id}
                         className={
@@ -1652,7 +1665,7 @@ export default function DashboardPage() {
                             {Number(item.amount).toLocaleString("en-IN")}
                           </span>
 
-                          {canAddOrEdit && (
+                                                    {canEditThisItem && (
                             <button
                               onClick={() => handleEditClick(item)}
                               title="Edit"
@@ -1661,6 +1674,7 @@ export default function DashboardPage() {
                               ✎
                             </button>
                           )}
+
 
                           {canDelete && (
                             <button
