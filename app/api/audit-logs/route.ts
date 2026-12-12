@@ -8,7 +8,7 @@ export async function GET() {
     const session = await getAuthSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    // Strictly Admin and Manager only
+    // Admin and Manager can view workspace audit logs
     if (session.role !== "admin" && session.role !== "manager") {
       return NextResponse.json(
         { error: "Forbidden: Only Admin and Manager can view Edit & Activity History." },
@@ -21,9 +21,53 @@ export async function GET() {
       .sort({ createdAt: -1 })
       .limit(150);
 
-    return NextResponse.json({ logs }, { status: 200 });
+    return NextResponse.json({ logs, currentRole: session.role }, { status: 200 });
   } catch (error) {
     console.error("GET AUDIT LOGS ERROR:", error);
     return NextResponse.json({ error: "Failed to fetch audit logs" }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: Request) {
+  try {
+    const session = await getAuthSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    // Strictly Admin ONLY
+    if (session.role !== "admin") {
+      return NextResponse.json(
+        { error: "Forbidden: Only Admin can remove audit history records." },
+        { status: 403 }
+      );
+    }
+
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get("id");
+    const clearAll = searchParams.get("all") === "true";
+
+    await connectDB();
+
+    if (clearAll) {
+      await AuditLog.deleteMany({ workspaceId: session.workspaceId });
+      return NextResponse.json({ message: "All audit logs cleared" }, { status: 200 });
+    }
+
+    if (!id) {
+      return NextResponse.json({ error: "Log ID is required" }, { status: 400 });
+    }
+
+    const deleted = await AuditLog.findOneAndDelete({
+      _id: id,
+      workspaceId: session.workspaceId,
+    });
+
+    if (!deleted) {
+      return NextResponse.json({ error: "Log record not found" }, { status: 404 });
+    }
+
+    return NextResponse.json({ message: "Log record deleted" }, { status: 200 });
+  } catch (error) {
+    console.error("DELETE AUDIT LOG ERROR:", error);
+    return NextResponse.json({ error: "Failed to delete audit log" }, { status: 500 });
   }
 }

@@ -24,8 +24,13 @@ const BADGE_STYLES: Record<string, string> = {
 export default function AuditLogsPage() {
   const router = useRouter();
   const [logs, setLogs] = useState<LogItem[]>([]);
+  const [currentRole, setCurrentRole] = useState<string>("");
   const [actionFilter, setActionFilter] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [clearingAll, setClearingAll] = useState(false);
+
+  const isAdmin = currentRole === "admin";
 
   useEffect(() => {
     const loadLogs = async () => {
@@ -38,6 +43,7 @@ export default function AuditLogsPage() {
         if (res.ok) {
           const data = await res.json();
           setLogs(data.logs || []);
+          setCurrentRole(data.currentRole || "");
         }
       } finally {
         setLoading(false);
@@ -45,6 +51,35 @@ export default function AuditLogsPage() {
     };
     loadLogs();
   }, [router]);
+
+  const handleDeleteLog = async (id: string) => {
+    if (!isAdmin) return;
+    setDeletingId(id);
+    try {
+      const res = await fetch(`/api/audit-logs?id=${id}`, { method: "DELETE" });
+      if (res.ok) {
+        setLogs((prev) => prev.filter((item) => item._id !== id));
+      }
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleClearAllLogs = async () => {
+    if (!isAdmin || logs.length === 0) return;
+    if (!window.confirm("Are you sure you want to permanently clear all audit history logs?")) {
+      return;
+    }
+    setClearingAll(true);
+    try {
+      const res = await fetch("/api/audit-logs?all=true", { method: "DELETE" });
+      if (res.ok) {
+        setLogs([]);
+      }
+    } finally {
+      setClearingAll(false);
+    }
+  };
 
   const filteredLogs = logs.filter((l) =>
     actionFilter === "ALL" ? true : l.action === actionFilter
@@ -62,12 +97,24 @@ export default function AuditLogsPage() {
               Permanent audit log of all added, edited (before & after), and deleted transactions.
             </p>
           </div>
-          <Link
-            href="/"
-            className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition"
-          >
-            ← Back to Dashboard
-          </Link>
+          <div className="flex items-center gap-2">
+            {isAdmin && logs.length > 0 && (
+              <button
+                type="button"
+                disabled={clearingAll}
+                onClick={handleClearAllLogs}
+                className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-xl transition disabled:opacity-50 cursor-pointer"
+              >
+                {clearingAll ? "Clearing..." : "Clear All History"}
+              </button>
+            )}
+            <Link
+              href="/"
+              className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition"
+            >
+              ← Back to Dashboard
+            </Link>
+          </div>
         </div>
 
         <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5 space-y-4">
@@ -114,7 +161,7 @@ export default function AuditLogsPage() {
                   key={log._id}
                   className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`px-2 py-0.5 text-[10px] font-bold uppercase border rounded-md ${
@@ -146,15 +193,29 @@ export default function AuditLogsPage() {
                     </p>
                   </div>
 
-                  <span className="text-[11px] font-medium text-stone-400 shrink-0">
-                    {new Date(log.createdAt).toLocaleString("en-IN", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="text-[11px] font-medium text-stone-400">
+                      {new Date(log.createdAt).toLocaleString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        disabled={deletingId === log._id}
+                        onClick={() => handleDeleteLog(log._id)}
+                        title="Remove history record (Admin only)"
+                        className="p-1.5 rounded-lg border border-rose-200/80 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs transition disabled:opacity-50 cursor-pointer"
+                      >
+                        {deletingId === log._id ? "..." : "🗑"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
