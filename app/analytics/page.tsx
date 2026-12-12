@@ -1,0 +1,462 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+
+interface Transaction {
+  _id: string;
+  title?: string;
+  amount: number;
+  type: "income" | "expense";
+  category?: string;
+  subCategory?: string;
+  paymentMode?: string;
+  date?: string;
+  createdAt?: string;
+}
+
+const INCOME_COLORS = ["#0d9488", "#10b981", "#0284c7", "#059669", "#14b8a6", "#34d399"];
+const EXPENSE_COLORS = ["#e11d48", "#f59e0b", "#6366f1", "#ec4899", "#f97316", "#8b5cf6", "#0ea5e9"];
+
+function EnterpriseBreakdownCard({
+  title,
+  subtitle,
+  total,
+  totalLabel,
+  items,
+  colors,
+  accentTextClass,
+  badgeBgClass,
+}: {
+  title: string;
+  subtitle: string;
+  total: number;
+  totalLabel: string;
+  items: { label: string; value: number }[];
+  colors: string[];
+  accentTextClass: string;
+  badgeBgClass: string;
+}) {
+  const [hovered, setHovered] = useState<string | null>(null);
+
+  // Build SVG Donut Ring
+  const size = 190;
+  const strokeWidth = 26;
+  const center = size / 2;
+  const radius = center - strokeWidth / 2;
+  const circumference = 2 * Math.PI * radius;
+
+  let accumulatedFraction = 0;
+  const segments = items.map((item, idx) => {
+    const fraction = total > 0 ? item.value / total : 0;
+    const strokeDasharray = `${fraction * circumference} ${circumference}`;
+    const strokeDashoffset = -accumulatedFraction * circumference;
+    accumulatedFraction += fraction;
+
+    const pctText =
+      fraction > 0 && fraction < 0.01 ? "<1%" : `${Math.round(fraction * 100)}%`;
+
+    return {
+      ...item,
+      color: colors[idx % colors.length],
+      fraction,
+      pctText,
+      barWidth: total > 0 ? Math.max(3, Math.round(fraction * 100)) : 0,
+      strokeDasharray,
+      strokeDashoffset,
+    };
+  });
+
+  const activeItem = segments.find((s) => s.label === hovered);
+
+  return (
+    <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-6 flex flex-col justify-between space-y-5">
+      {/* Card Header */}
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="text-base font-bold text-stone-800">{title}</h2>
+          <p className="text-xs text-stone-400 mt-0.5">{subtitle}</p>
+        </div>
+        <span className={`text-base font-bold ${accentTextClass}`}>
+          ₹{total.toLocaleString("en-IN")}
+        </span>
+      </div>
+
+      {items.length === 0 ? (
+        <p className="text-xs text-stone-400 py-14 text-center">No records available yet.</p>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+          {/* Left: Clean Donut Ring with Dynamic Center Readout */}
+          <div className="md:col-span-5 flex flex-col items-center justify-center">
+            <div className="relative w-44 h-44 flex items-center justify-center">
+              <svg viewBox={`0 0 ${size} ${size}`} className="w-full h-full -rotate-90">
+                <circle
+                  cx={center}
+                  cy={center}
+                  r={radius}
+                  fill="transparent"
+                  stroke="#e7e5e4"
+                  strokeWidth={strokeWidth}
+                />
+                {segments.map((seg) => (
+                  <circle
+                    key={seg.label}
+                    cx={center}
+                    cy={center}
+                    r={radius}
+                    fill="transparent"
+                    stroke={seg.color}
+                    strokeWidth={hovered === seg.label ? strokeWidth + 4 : strokeWidth}
+                    strokeDasharray={seg.strokeDasharray}
+                    strokeDashoffset={seg.strokeDashoffset}
+                    onMouseEnter={() => setHovered(seg.label)}
+                    onMouseLeave={() => setHovered(null)}
+                    className="cursor-pointer transition-all duration-200"
+                    style={{
+                      opacity: hovered && hovered !== seg.label ? 0.55 : 1,
+                    }}
+                  >
+                    <title>
+                      {seg.label}: ₹{seg.value.toLocaleString("en-IN")} ({seg.pctText})
+                    </title>
+                  </circle>
+                ))}
+              </svg>
+
+              {/* Center Label */}
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4 pointer-events-none">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 truncate max-w-[100px]">
+                  {activeItem ? activeItem.label : totalLabel}
+                </span>
+                <span className="text-sm font-extrabold text-stone-800 mt-0.5">
+                  ₹{(activeItem ? activeItem.value : total).toLocaleString("en-IN")}
+                </span>
+                {activeItem && (
+                  <span className={`text-[11px] font-bold mt-0.5 ${accentTextClass}`}>
+                    {activeItem.pctText}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Crystal-Clear Horizontal Ranked Bars (100% readable even for <1%) */}
+          <div className="md:col-span-7 space-y-3 max-h-72 overflow-y-auto pr-1">
+            {segments.map((seg) => (
+              <div
+                key={seg.label}
+                onMouseEnter={() => setHovered(seg.label)}
+                onMouseLeave={() => setHovered(null)}
+                className={
+                  "p-2.5 rounded-xl border transition cursor-pointer " +
+                  (hovered === seg.label
+                    ? "bg-white border-stone-300 shadow-xs"
+                    : "bg-stone-100/70 border-stone-200/70")
+                }
+              >
+                <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: seg.color }}
+                    />
+                    <span className="font-semibold text-stone-700 truncate">{seg.label}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="font-bold text-stone-800">
+                      ₹{seg.value.toLocaleString("en-IN")}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${badgeBgClass}`}
+                    >
+                      {seg.pctText}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Progress Bar */}
+                <div className="w-full h-2 bg-stone-200/80 rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${seg.barWidth}%`,
+                      backgroundColor: seg.color,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AnalyticsPage() {
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/transactions")
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) setTransactions(data);
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  const incomeTx = transactions.filter((t) => t.type === "income");
+  const expenseTx = transactions.filter((t) => t.type === "expense");
+
+  const totalIncome = incomeTx.reduce((s, t) => s + Number(t.amount || 0), 0);
+  const totalExpense = expenseTx.reduce((s, t) => s + Number(t.amount || 0), 0);
+  const totalBalance = totalIncome - totalExpense;
+  const savingsRate =
+    totalIncome > 0 ? Math.max(0, Math.round(((totalIncome - totalExpense) / totalIncome) * 100)) : 0;
+
+  const groupByCategory = (list: Transaction[]) => {
+    const map: Record<string, number> = {};
+    for (const t of list) {
+      const cat = t.category || "General";
+      map[cat] = (map[cat] || 0) + Number(t.amount || 0);
+    }
+    return Object.entries(map)
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value);
+  };
+
+  const incomeCategories = groupByCategory(incomeTx);
+  const expenseCategories = groupByCategory(expenseTx);
+
+  // Spending by Payment Mode Breakdown
+  const modeMap: Record<string, number> = {};
+  for (const t of expenseTx) {
+    const mode = t.paymentMode || "UPI";
+    modeMap[mode] = (modeMap[mode] || 0) + Number(t.amount || 0);
+  }
+  const expenseModes = Object.entries(modeMap)
+    .map(([label, value]) => ({ label, value }))
+    .sort((a, b) => b.value - a.value);
+
+  // Income by Payment Mode Breakdown
+  const incomeModeMap: Record<string, number> = {};
+  for (const t of incomeTx) {
+    const mode = t.paymentMode || "UPI";
+    incomeModeMap[mode] = (incomeModeMap[mode] || 0) + Number(t.amount || 0);
+  }
+  const incomeModes = Object.entries(incomeModeMap)
+    .map(([label, value]) => ({ label, value }))
+    .sort((a, b) => b.value - a.value);
+
+  return (
+    <div className="min-h-screen bg-[#F3F4F1] text-stone-800 py-8 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Top Header */}
+        <div className="flex flex-wrap items-center justify-between gap-4 bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
+          <div>
+            <h1 className="text-xl font-bold text-stone-800">
+              📊 Complete Financial Visual Analytics
+            </h1>
+            <p className="text-xs text-stone-500 mt-1">
+              Category-wise breakdown of Income sources, Expense categories, and Payment modes.
+            </p>
+          </div>
+          <Link
+            href="/"
+            className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition"
+          >
+            ← Back to Dashboard
+          </Link>
+        </div>
+
+        {/* 4 Executive Summary Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Total Balance
+            </p>
+            <p
+              className={`text-2xl font-bold mt-1.5 ${
+                totalBalance >= 0 ? "text-stone-800" : "text-rose-600"
+              }`}
+            >
+              ₹{totalBalance.toLocaleString("en-IN")}
+            </p>
+          </div>
+
+          <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Total Income ({incomeTx.length})
+            </p>
+            <p className="text-2xl font-bold text-teal-600 mt-1.5">
+              ₹{totalIncome.toLocaleString("en-IN")}
+            </p>
+          </div>
+
+          <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Total Expense ({expenseTx.length})
+            </p>
+            <p className="text-2xl font-bold text-rose-600 mt-1.5">
+              ₹{totalExpense.toLocaleString("en-IN")}
+            </p>
+          </div>
+
+          <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Net Savings Rate
+            </p>
+            <p className="text-2xl font-bold text-sky-600 mt-1.5">{savingsRate}%</p>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="py-16 text-center text-xs text-slate-400">Loading analytics...</div>
+        ) : (
+          <>
+            {/* Two Enterprise Donut + Horizontal Bar Charts Side by Side */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <EnterpriseBreakdownCard
+                title="Income Sources Breakdown"
+                subtitle="Where your company income came from"
+                total={totalIncome}
+                totalLabel="Total Income"
+                items={incomeCategories}
+                colors={INCOME_COLORS}
+                accentTextClass="text-teal-600"
+                badgeBgClass="bg-teal-100 text-teal-800"
+              />
+
+              <EnterpriseBreakdownCard
+                title="Expense Categories Breakdown"
+                subtitle="Where your company money was spent"
+                total={totalExpense}
+                totalLabel="Total Spend"
+                items={expenseCategories}
+                colors={EXPENSE_COLORS}
+                accentTextClass="text-rose-600"
+                badgeBgClass="bg-rose-100 text-rose-800"
+              />
+            </div>
+
+            {/* Income & Spending by Payment Mode Side-by-Side */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Income by Payment Mode */}
+              <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-6 space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-stone-800">
+                      Income by Payment Mode
+                    </h2>
+                    <p className="text-xs text-stone-400 mt-0.5">
+                      Where funds were received (UPI, Bank, Cash & Custom)
+                    </p>
+                  </div>
+                  <span className="text-sm font-bold text-teal-600">
+                    ₹{totalIncome.toLocaleString("en-IN")}
+                  </span>
+                </div>
+
+                {incomeModes.length === 0 ? (
+                  <p className="text-xs text-stone-400 py-6 text-center">No income records yet.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {incomeModes.map((m) => {
+                      const pct =
+                        totalIncome > 0 && m.value > 0 && m.value / totalIncome < 0.01
+                          ? "<1%"
+                          : `${totalIncome > 0 ? Math.round((m.value / totalIncome) * 100) : 0}%`;
+                      const barPct =
+                        totalIncome > 0 ? Math.max(4, Math.round((m.value / totalIncome) * 100)) : 0;
+
+                      return (
+                        <div
+                          key={m.label}
+                          className="bg-stone-100/80 border border-stone-200/70 rounded-xl p-3.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-stone-700">{m.label}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-bold">
+                              {pct}
+                            </span>
+                          </div>
+                          <p className="text-base font-bold text-stone-800">
+                            ₹{m.value.toLocaleString("en-IN")}
+                          </p>
+                          <div className="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-teal-600 rounded-full transition-all duration-300"
+                              style={{ width: `${barPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Spending by Payment Mode */}
+              <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-6 space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-stone-800">
+                      Spending by Payment Mode
+                    </h2>
+                    <p className="text-xs text-stone-400 mt-0.5">
+                      Where money was spent (UPI, Cash, Card & Custom)
+                    </p>
+                  </div>
+                  <span className="text-sm font-bold text-rose-600">
+                    ₹{totalExpense.toLocaleString("en-IN")}
+                  </span>
+                </div>
+
+                {expenseModes.length === 0 ? (
+                  <p className="text-xs text-stone-400 py-6 text-center">No expense records yet.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {expenseModes.map((m) => {
+                      const pct =
+                        totalExpense > 0 && m.value > 0 && m.value / totalExpense < 0.01
+                          ? "<1%"
+                          : `${totalExpense > 0 ? Math.round((m.value / totalExpense) * 100) : 0}%`;
+                      const barPct =
+                        totalExpense > 0
+                          ? Math.max(4, Math.round((m.value / totalExpense) * 100))
+                          : 0;
+
+                      return (
+                        <div
+                          key={m.label}
+                          className="bg-stone-100/80 border border-stone-200/70 rounded-xl p-3.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-stone-700">{m.label}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                              {pct}
+                            </span>
+                          </div>
+                          <p className="text-base font-bold text-stone-800">
+                            ₹{m.value.toLocaleString("en-IN")}
+                          </p>
+                          <div className="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-rose-500 rounded-full transition-all duration-300"
+                              style={{ width: `${barPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
