@@ -194,14 +194,30 @@ function EnterpriseBreakdownCard({
 }
 
 export default function AnalyticsPage() {
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
+   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    try {
+      const cached = sessionStorage.getItem("mm_transactions_cache");
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) {
+          setTransactions(parsed);
+          setLoading(false);
+        }
+      }
+    } catch {}
+
     fetch("/api/transactions")
       .then((res) => res.json())
       .then((data) => {
-        if (Array.isArray(data)) setTransactions(data);
+        if (Array.isArray(data)) {
+          setTransactions(data);
+          try {
+            sessionStorage.setItem("mm_transactions_cache", JSON.stringify(data));
+          } catch {}
+        }
       })
       .finally(() => setLoading(false));
   }, []);
