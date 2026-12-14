@@ -51,7 +51,7 @@ export default function DashboardPage() {
   const [newSubCategoryName, setNewSubCategoryName] = useState("");
   const [newSubSubCategoryName, setNewSubSubCategoryName] = useState("");
   const [catSaving, setCatSaving] = useState(false);
-    const [showSubLevel, setShowSubLevel] = useState(false);
+   const [showSubLevel, setShowSubLevel] = useState(true);
   const [showSubSubLevel, setShowSubSubLevel] = useState(false);
   const [showNewSubInput, setShowNewSubInput] = useState(false);
   const [showNewSubSubInput, setShowNewSubSubInput] = useState(false);
@@ -180,19 +180,16 @@ export default function DashboardPage() {
     if (editingId) return;
     const mapForType = categoryTree[formData.type] || {};
     const cats = Object.keys(mapForType);
-    if (cats.length > 0 && !cats.includes(formData.category)) {
-      const firstCat = cats[0];
-      const subs = Object.keys(mapForType[firstCat] || {});
-      const firstSub = subs[0] || "";
-      const firstSubSub = (mapForType[firstCat]?.[firstSub] || [])[0] || "";
+    if (formData.category && cats.length > 0 && !cats.includes(formData.category)) {
       setFormData((prev) => ({
         ...prev,
-        category: firstCat,
-        subCategory: firstSub,
-        subSubCategory: firstSubSub,
+        category: "",
+        subCategory: "",
+        subSubCategory: "",
       }));
     }
-  }, [formData.type, categoryTree, editingId]);
+  }, [formData.type, categoryTree, editingId, formData.category]);
+
 
   const handleCreateCategory = async () => {
     const targetCategory = newCategoryName.trim() || formData.category;
@@ -257,24 +254,25 @@ export default function DashboardPage() {
     }
   };
 
-  const resetForm = () => {
+  const resetForm = (keepType?: "income" | "expense") => {
     setEditingId(null);
-    const defaultCats = Object.keys(categoryTree.expense);
-    const firstCat = defaultCats[0] || "Food";
-    const firstSub = Object.keys(categoryTree.expense[firstCat] || {})[0] || "Groceries";
-    const firstSubSub = (categoryTree.expense[firstCat]?.[firstSub] || [])[0] || "";
+    const activeType = keepType || formData.type;
     setSelectedModeOption("UPI");
     setCustomPaymentMode("");
+    setShowSubLevel(true);
+    setShowSubSubLevel(false);
     setFormData({
       title: "",
       amount: "",
-      type: "expense",
-      category: firstCat,
-      subCategory: firstSub,
-      subSubCategory: firstSubSub,
+      type: activeType,
+      category: "",
+      subCategory: "",
+      subSubCategory: "",
       date: todayStr,
     });
   };
+
+
 
   const handleSubmitTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1091,25 +1089,6 @@ export default function DashboardPage() {
                       </button>
                     </div>
 
-                    <div>
-                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                        Description
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g., Office lunch, Client invoice..."
-                        className={
-                          "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
-                          (darkMode
-                            ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
-                            : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
-                        }
-                        value={formData.title}
-                        onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                      />
-                    </div>
-
                     <div className="grid grid-cols-1 gap-4">
                       <div>
                         <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
@@ -1236,11 +1215,12 @@ export default function DashboardPage() {
                               {catSaving ? "..." : "Add"}
                             </button>
                           </div>
-                        )}
+                                               )}
 
                         <div className="flex items-center gap-1.5">
                           <div className="relative flex-1">
                             <select
+                              required
                               className={
                                 "appearance-none w-full pl-3.5 pr-9 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition cursor-pointer " +
                                 (darkMode
@@ -1252,9 +1232,14 @@ export default function DashboardPage() {
                                 setFormData({
                                   ...formData,
                                   category: e.target.value,
+                                  subCategory: "",
+                                  subSubCategory: "",
                                 })
                               }
                             >
+                              <option value="" disabled>
+                                Select Category
+                              </option>
                               {availableCategories.map((cat) => (
                                 <option key={cat} value={cat}>
                                   {cat}
@@ -1266,6 +1251,7 @@ export default function DashboardPage() {
                             </span>
                           </div>
                           {canDeleteCategory && (
+
                             <button
                               type="button"
                               onClick={() => handleDeleteCategoryLevel("category")}
@@ -1368,6 +1354,26 @@ export default function DashboardPage() {
                       )}
                     </div>
 
+                 <div>
+                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                     Description
+                   </label>
+                   <input
+                     type="text"
+                     required
+                     placeholder="e.g., Office lunch, Client invoice..."
+                     className={
+                       "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
+                       (darkMode
+                         ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500 focus:bg-slate-800"
+                         : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400 focus:bg-white")
+                     }
+                     value={formData.title}
+                     onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                   />
+                 </div>
+
+                 {/* Smart Payment Mode Dropdown + Custom Input for "Other" */}
 
 
                     {/* Smart Payment Mode Dropdown + Custom Input for "Other" */}
@@ -1472,91 +1478,142 @@ export default function DashboardPage() {
               </div>
 
               {/* Multi-Filter Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                            {/* Multi-Filter Row */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
                 <input
                   type="text"
                   placeholder="Search title, category, member..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className={
-                    "sm:col-span-2 lg:col-span-1 px-3 py-2 border rounded-xl text-xs focus:outline-none focus:border-teal-600 " +
+                    "sm:col-span-2 lg:col-span-2 w-full px-3 py-2 border rounded-xl text-xs focus:outline-none focus:border-teal-600 " +
                     (darkMode
                       ? "bg-slate-800/80 border-slate-700 text-slate-100 placeholder:text-slate-500"
                       : "bg-stone-100/80 border-stone-200 text-stone-800 placeholder:text-stone-400")
                   }
                 />
-                <select
-                  value={categoryFilter}
-                  onChange={(e) => {
-                    setCategoryFilter(e.target.value);
-                    setSubCategoryFilter("All");
-                  }}
-                  className={
-                    "px-2.5 py-2 border rounded-xl text-xs font-semibold cursor-pointer " +
-                    (darkMode
-                      ? "bg-slate-800/80 border-slate-700 text-slate-200"
-                      : "bg-stone-100/80 border-stone-200 text-stone-700")
-                  }
-                >
-                  <option value="All">All Categories</option>
-                  {allUniqueCategories.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={subCategoryFilter}
-                  onChange={(e) => setSubCategoryFilter(e.target.value)}
-                  className={
-                    "px-2.5 py-2 border rounded-xl text-xs font-semibold cursor-pointer " +
-                    (darkMode
-                      ? "bg-slate-800/80 border-slate-700 text-slate-200"
-                      : "bg-stone-100/80 border-stone-200 text-stone-700")
-                  }
-                >
-                  <option value="All">All Sub-Categories</option>
-                  {allUniqueSubCategories.map((sub) => (
-                    <option key={sub} value={sub}>
-                      {sub}
-                    </option>
-                  ))}
-                </select>
-                                <select
-                  value={memberFilter}
-                  onChange={(e) => setMemberFilter(e.target.value)}
-                  className={
-                    "px-2.5 py-2 border rounded-xl text-xs font-semibold cursor-pointer " +
-                    (darkMode
-                      ? "bg-slate-800/80 border-slate-700 text-slate-200"
-                      : "bg-stone-100/80 border-stone-200 text-stone-700")
-                  }
-                >
-                  <option value="All">All Members</option>
-                  {allUniqueMembers.map((m) => (
-                    <option key={m} value={m}>
-                      By: {m}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={modeFilter}
-                  onChange={(e) => setModeFilter(e.target.value)}
-                  className={
-                    "px-2.5 py-2 border rounded-xl text-xs font-semibold cursor-pointer " +
-                    (darkMode
-                      ? "bg-slate-800/80 border-slate-700 text-slate-200"
-                      : "bg-stone-100/80 border-stone-200 text-stone-700")
-                  }
-                >
-                  <option value="All">All Modes</option>
-                  {allUniqueModes.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+
+                <div className="relative w-full">
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => {
+                      setCategoryFilter(e.target.value);
+                      setSubCategoryFilter("All");
+                    }}
+                    className={
+                      "w-full appearance-none pl-3 pr-7 py-2 border rounded-xl text-xs font-semibold cursor-pointer focus:outline-none focus:border-teal-600 truncate " +
+                      (darkMode
+                        ? "bg-slate-800/80 border-slate-700 text-slate-200"
+                        : "bg-stone-100/80 border-stone-200 text-stone-700")
+                    }
+                  >
+                    <option value="All">Categories</option>
+                    {allUniqueCategories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                  <svg
+                    className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2.2}
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+
+                <div className="relative w-full">
+                  <select
+                    value={subCategoryFilter}
+                    onChange={(e) => setSubCategoryFilter(e.target.value)}
+                    className={
+                      "w-full appearance-none pl-3 pr-7 py-2 border rounded-xl text-xs font-semibold cursor-pointer focus:outline-none focus:border-teal-600 truncate " +
+                      (darkMode
+                        ? "bg-slate-800/80 border-slate-700 text-slate-200"
+                        : "bg-stone-100/80 border-stone-200 text-stone-700")
+                    }
+                  >
+                    <option value="All">Sub-Categories</option>
+                    {allUniqueSubCategories.map((sub) => (
+                      <option key={sub} value={sub}>
+                        {sub}
+                      </option>
+                    ))}
+                  </select>
+                  <svg
+                    className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2.2}
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+
+                <div className="relative w-full">
+                  <select
+                    value={memberFilter}
+                    onChange={(e) => setMemberFilter(e.target.value)}
+                    className={
+                      "w-full appearance-none pl-3 pr-7 py-2 border rounded-xl text-xs font-semibold cursor-pointer focus:outline-none focus:border-teal-600 truncate " +
+                      (darkMode
+                        ? "bg-slate-800/80 border-slate-700 text-slate-200"
+                        : "bg-stone-100/80 border-stone-200 text-stone-700")
+                    }
+                  >
+                    <option value="All">Members</option>
+                    {allUniqueMembers.map((m) => (
+                      <option key={m} value={m}>
+                        By: {m}
+                      </option>
+                    ))}
+                  </select>
+                  <svg
+                    className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2.2}
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+
+                <div className="relative w-full">
+                  <select
+                    value={modeFilter}
+                    onChange={(e) => setModeFilter(e.target.value)}
+                    className={
+                      "w-full appearance-none pl-3 pr-7 py-2 border rounded-xl text-xs font-semibold cursor-pointer focus:outline-none focus:border-teal-600 truncate " +
+                      (darkMode
+                        ? "bg-slate-800/80 border-slate-700 text-slate-200"
+                        : "bg-stone-100/80 border-stone-200 text-stone-700")
+                    }
+                  >
+                    <option value="All">Modes</option>
+                    {allUniqueModes.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  <svg
+                    className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2.2}
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
               </div>
+
+
 
               {loading ? (
                 <div className="py-12 text-center text-xs text-slate-400">
