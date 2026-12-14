@@ -1042,7 +1042,7 @@ export default function DashboardPage() {
                     {editingId && (
                       <button
                         type="button"
-                        onClick={resetForm}
+                        onClick={() => resetForm()}
                         className="text-xs font-semibold text-rose-500 hover:underline cursor-pointer"
                       >
                         Cancel Edit
