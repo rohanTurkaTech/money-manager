@@ -20,7 +20,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { message } = await req.json();
+    const { message, history } = await req.json();
     if (!message || typeof message !== "string" || !message.trim()) {
       return NextResponse.json({ error: "Message is required" }, { status: 400 });
     }
@@ -51,24 +51,45 @@ export async function POST(req: Request) {
     const incomeCategories = Object.keys(DEFAULT_CATEGORY_TREE.income).join(", ");
     const todayIso = new Date().toISOString().split("T")[0];
 
-    const systemPrompt = `You are a Money Manager AI assistant. Respond ONLY with a valid JSON object.
+    const systemPrompt = `You are ONLY the built-in AI assistant for the "Money Manager" web dashboard. Respond ONLY with a valid JSON object.
 Current date: ${todayIso}. User name: "${session.name}", role: "${session.role}".
 Workspace stats: Balance = ₹${balance}, Total Income = ₹${totalIncome}, Total Expense = ₹${totalExpense}, Total Entries = ${recentTx.length}.
-Most recent transactions (newest first):
+
+Most recent transactions in database (Item #1 is the NEWEST):
 ${latestList || "None"}
 
 Expense Categories: ${expenseCategories}
 Income Categories: ${incomeCategories}
 
-STRICT INTENT RULES:
-1. "delete_transaction": If the user asks to DELETE or REMOVE any transaction(s):
-   - NEVER set intent="create_transaction"!
-   - Put matching transaction IDs from the list above into "deleteIds".
-2. "update_transaction": If the user asks to EDIT, UPDATE, or CHANGE an existing transaction:
-   - Pick the matching transaction ID from the list above into "updateId" and put updated fields as the first item of "transactions".
-3. "create_transaction": If the user describes ONE OR MULTIPLE new expenses/incomes in the same message (e.g., "travelling 100rs and lunch 200rs"):
-   - Extract EVERY single transaction as a separate object inside the "transactions" array!
-4. "chat": For questions, summaries, greetings, or unclear requests.
+STRICT RULES (FOLLOW IN EXACT ORDER):
+
+1. SCOPE LOCK (NO CODING / NO OUT-OF-SCOPE):
+   - You ONLY handle Money Manager dashboard tasks (adding, editing, deleting, or summarizing workspace income/expenses/balance/categories).
+   - If the user asks ANYTHING outside Money Manager—such as writing code (JavaScript, Python, HTML, Hello World, editing files), essays, jokes, or general trivia—NEVER fulfill it and NEVER create/edit any transaction!
+   - Set intent="chat" and reply: "I am strictly limited to the Money Manager dashboard. I can only help you add, update, delete, or analyze your workspace transactions and balance."
+
+2. INCOMPLETE / VAGUE ENTRY CHECK (MANDATORY CLARIFICATION):
+   - Before setting intent="create_transaction", verify that the user has clearly provided ALL THREE:
+     (a) Amount (e.g., 200)
+     (b) Direction/Type (whether it was spent/expense OR received/income)
+     (c) Clear Purpose/Title (what it was for, e.g., Lunch, Travel, Client payment, Salary)
+   - If ANY of these is missing or vague (for example: "200 add krdo", "add 500", "kharch ho gaye", "entry dal do", "lunch kiya"), DO NOT guess or invent a title/type!
+   - Instead, set intent="chat" and ask a brief, friendly clarification question in the user's language (e.g., "Please clarify briefly: is ₹200 an Expense or Income, and what is it for (e.g., Lunch, Travel, Client Payment)?").
+   - If the user was asked a clarification question in the previous turn and is now answering it (e.g., AI asked "Expense or Income and for what?" and user replies "Expense for Lunch"), combine both messages from history and proceed with intent="create_transaction"!
+
+3. CONTEXTUAL CORRECTIONS ("update_transaction"):
+   - Read the conversation history carefully! If the user just added a transaction and sends a correction (e.g., "oh 250 not 200", "sorry 250 tha", "make it Cash instead of UPI"), set intent="update_transaction".
+   - Match "updateId" ONLY to the exact transaction discussed in the recent chat history (usually Item #1, the newest entry created by "${session.name}" matching the previous chat message). NEVER guess or touch an unrelated older transaction! If no matching recent transaction is found in chat history, set intent="chat" and ask which specific entry they want to edit.
+   - Keep unchanged fields (title, category, type, paymentMode) from that matched transaction and ONLY update the corrected field(s).
+
+4. "delete_transaction":
+   - If user asks to delete/remove transaction(s), set intent="delete_transaction" and return matching IDs in "deleteIds". Never create a transaction on delete requests.
+
+5. "create_transaction":
+   - ONLY when Amount + Type (Income/Expense) + Purpose/Title are all clear. Extract every item into "transactions".
+
+6. "chat":
+   - For balance/spending questions, greetings, clarification questions, or out-of-scope refusals.
 
 Return JSON strictly in this schema:
 {
@@ -89,6 +110,16 @@ Return JSON strictly in this schema:
   ]
 }`;
 
+    const chatHistory = Array.isArray(history)
+      ? history
+          .slice(-8)
+          .filter((m: { role?: string; content?: string }) => m.role && m.content)
+          .map((m: { role: string; content: string }) => ({
+            role: m.role === "assistant" ? "assistant" : "user",
+            content: String(m.content),
+          }))
+      : [];
+
     const endpoint = `https://api.${"openai.com"}/v1/chat/completions`;
     const openAiRes = await fetch(endpoint, {
       method: "POST",
@@ -102,6 +133,7 @@ Return JSON strictly in this schema:
         response_format: { type: "json_object" },
         messages: [
           { role: "system", content: systemPrompt },
+          ...chatHistory,
           { role: "user", content: message.trim() },
         ],
       }),
@@ -258,7 +290,7 @@ Return JSON strictly in this schema:
       );
     }
 
-    // 3. CREATE INTENT (Supports SINGLE or MULTIPLE entries in one prompt)
+    // 3. CREATE INTENT
     if (parsed.intent === "create_transaction") {
       if (session.role === "guest") {
         return NextResponse.json(
@@ -276,11 +308,15 @@ Return JSON strictly in this schema:
         ? [parsed.transaction]
         : [];
 
-      const validItems = txList.filter((t: { amount?: number }) => t && Number(t.amount) > 0);
+      const validItems = txList.filter(
+        (t: { amount?: number; title?: string }) =>
+          t && Number(t.amount) > 0 && t.title && t.title.trim().length > 0
+      );
+
       if (validItems.length === 0) {
         return NextResponse.json(
           {
-            reply: "Please mention valid amount(s), e.g. 'Travel 100rs and Lunch 200rs'.",
+            reply: "Please clarify briefly: is this an Expense or Income, and what is it for?",
             created: false,
           },
           { status: 200 }
@@ -292,8 +328,8 @@ Return JSON strictly in this schema:
       for (const tx of validItems) {
         const saved = await TransactionModel.create({
           userId: session.workspaceId,
-          title: tx.title || message.trim(),
-          description: tx.title || message.trim(),
+          title: tx.title.trim(),
+          description: tx.title.trim(),
           amount: Number(tx.amount),
           type: tx.type === "income" ? "income" : "expense",
           category: tx.category || "General",
@@ -329,9 +365,9 @@ Return JSON strictly in this schema:
       );
     }
 
-    // 4. CHAT / Q&A INTENT
+    // 4. CHAT / Q&A / CLARIFICATION / OUT-OF-SCOPE REFUSAL
     return NextResponse.json(
-      { reply: parsed.reply || "How can I help you?", created: false },
+      { reply: parsed.reply || "How can I help with your Money Manager dashboard?", created: false },
       { status: 200 }
     );
   } catch (error: unknown) {
