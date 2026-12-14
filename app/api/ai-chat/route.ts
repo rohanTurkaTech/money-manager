@@ -62,7 +62,7 @@ export async function POST(req: Request) {
       .slice(0, 12)
       .map(
         (t, idx) =>
-          `${idx + 1}. id="${t._id}" | title="${t.title}" | amount=${t.amount} | type=${t.type} | category="${t.category}" | subCategory="${t.subCategory || ""}" | mode="${t.paymentMode}" | by="${t.createdByName || "Unknown"}"`
+          `${idx + 1}. id="${t._id}" | title="${t.title}" | amount=${t.amount} | type=${t.type} | category="${t.category}" | subCategory="${t.subCategory || ""}" | mode="${t.paymentMode}" | date="${new Date(t.date).toISOString().split("T")[0]}" | by="${t.createdByName || "Unknown"}"`
       )
       .join("\n");
 
@@ -87,21 +87,20 @@ STRICT DECISION RULES:
    - If the user asks ANYTHING outside Money Manager—such as writing code (JavaScript, Python, HTML, Hello World, editing files), essays, jokes, or general trivia—NEVER fulfill it and NEVER create/edit any transaction!
    - Set intent="chat", deleteIds=[], updateId="", transactions=[], and reply: "I am strictly limited to the Money Manager dashboard. I can only help you add, update, delete, or analyze your workspace transactions and balance."
 
-2. VAGUE / INCOMPLETE REQUESTS (AMOUNT, PURPOSE, AND DATE REQUIRED):
-   - Before setting intent="create_transaction", verify that ALL THREE are explicitly clear from the current message or recent conversation history:
-     (a) Positive Amount (e.g., 200, 1000)
-     (b) Clear Purpose/Title (e.g., "Office lunch", "Laptop repairing", "Client payment")
-     (c) Date (e.g., "today", "aaj", "yesterday", "kal", or a specific date like "12 Dec" / "2026-12-12")
-   - Infer type naturally from context ("office lunch", "laptop repairing", "tea", "travel", "bill" = "expense"; "salary", "client payment", "received", "commission" = "income").
-   - If Amount, Purpose, OR Date is missing (for example: "add laptop repairing cost rs 1000" without mentioning a date, or "200 add krdo"), DO NOT guess or default to today's date!
-   - Instead, set intent="chat", transactions=[], and ask a short, friendly question for the missing detail(s) in the user's language (e.g., "Please clarify: which date should I record ₹1,000 Laptop repairing for (e.g., Today, Yesterday, or a specific date)?").
-   - Once the user replies with the missing detail(s) (e.g., "today" or "kal ki"), combine it with the previous chat context, set intent="create_transaction", and populate the "transactions" array!
-
+2. VAGUE / INCOMPLETE REQUESTS (AMOUNT, PURPOSE, AND DATE ALL REQUIRED):
+   - NEVER guess, estimate, or invent an amount! If the user did not explicitly state a numeric amount (e.g., "Add a cup of tea" without any number), you MUST set amount=0, intent="chat", and ask for the missing amount (and date if also missing).
+   - NEVER default date to "${todayIso}" unless the user explicitly said "today", "aaj", "yesterday", "kal", or a specific calendar date in the conversation!
+   - Before setting intent="create_transaction", verify ALL THREE are explicitly present in the current message or recent conversation history:
+     (a) Positive numeric Amount (e.g., 20, 200)
+     (b) Clear Purpose/Title (e.g., "Cup of tea", "Office lunch", "Client payment")
+     (c) Explicit Date (e.g., "today", "aaj", "yesterday", "kal", or a specific date)
+   - If ANY of (a), (b), or (c) is missing, set intent="chat", transactions=[], and ask a short question for the missing detail(s).
+   - Once the user answers the missing detail(s), combine the conversation history and set intent="create_transaction".
 
 3. CONTEXTUAL CORRECTIONS ("update_transaction"):
-   - Read the conversation history carefully! If the user just added a transaction and immediately sends a correction (e.g., "oh 250 not 200", "sorry 250 tha", "make it Cash instead of UPI"), set intent="update_transaction".
+   - Read the conversation history carefully! If the user just added a transaction and sends a correction (e.g., "oh 250 not 200", "today nhi yesterday ko", "make it Cash instead of UPI"), set intent="update_transaction".
    - Set "updateId" to the EXACT transaction ID from the recent chat context (usually Item #1, the newest entry created by "${session.name}" matching the previous message). NEVER guess an unrelated older transaction!
-   - Put the updated transaction object in "transactions" (keeping unchanged title/category/type/paymentMode intact).
+   - Put the updated transaction object in "transactions" (keeping unchanged fields intact, and updating date if user said "yesterday" / "kal" / specific date).
 
 4. "delete_transaction":
    - If user asks to delete/remove transaction(s), set intent="delete_transaction", put matching IDs into "deleteIds", and leave "transactions" empty. Never create a transaction on delete requests.
@@ -315,6 +314,12 @@ STRICT DECISION RULES:
         if (tx.paymentMode && tx.paymentMode.trim()) {
           existing.paymentMode = tx.paymentMode.trim();
         }
+        if (tx.date && tx.date.trim()) {
+          const parsedDate = new Date(tx.date.trim());
+          if (!isNaN(parsedDate.getTime())) {
+            existing.date = parsedDate;
+          }
+        }
       }
 
       existing.updatedByName = session.name;
@@ -332,9 +337,15 @@ STRICT DECISION RULES:
         actorRole: session.role,
       });
 
+      const formattedDate = new Date(existing.date).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+
       return NextResponse.json(
         {
-          reply: `✏️ Updated ${existing.type}: ${existing.title} — ₹${existing.amount.toLocaleString("en-IN")} (${existing.paymentMode})`,
+          reply: `✏️ Updated ${existing.type}: ${existing.title} — ₹${existing.amount.toLocaleString("en-IN")} (${existing.paymentMode} • ${formattedDate})`,
           created: true,
         },
         { status: 200 }
@@ -362,7 +373,41 @@ STRICT DECISION RULES:
           {
             reply:
               parsed.reply ||
-              "Please specify both the amount and what it is for (e.g., '200 rs office lunch').",
+              "Please specify the amount, purpose, and date (e.g., '200 rs office lunch today').",
+            created: false,
+          },
+          { status: 200 }
+        );
+      }
+
+      const recentUserText = [
+        ...chatHistory.filter((m) => m.role === "user").slice(-2).map((m) => m.content),
+        message,
+      ].join(" ");
+
+      // Guard 1: User must explicitly write a numeric amount (prevent AI price guessing)
+      if (!/\d+/.test(recentUserText)) {
+        const first = validItems[0];
+        return NextResponse.json(
+          {
+            reply: `How much did "${first.title}" cost (in ₹), and for which date?`,
+            created: false,
+          },
+          { status: 200 }
+        );
+      }
+
+      // Guard 2: User must explicitly mention a date
+      const hasExplicitDate =
+        /\b(today|aaj|yesterday|kal|tomorrow|parso|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}[\/\-]\d{1,2}|\d{4}-\d{2}-\d{2}|\d{1,2}\s*(st|nd|rd|th)?)\b/i.test(
+          recentUserText.toLowerCase()
+        );
+
+      if (!hasExplicitDate) {
+        const first = validItems[0];
+        return NextResponse.json(
+          {
+            reply: `Got it (${first.title} — ₹${first.amount}). Which date should I record this for (e.g., Today, Yesterday, or a specific date)?`,
             created: false,
           },
           { status: 200 }
@@ -397,8 +442,14 @@ STRICT DECISION RULES:
           actorRole: session.role,
         });
 
+        const savedDateStr = new Date(saved.date).toLocaleDateString("en-IN", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        });
+
         createdLines.push(
-          `• ${saved.title} — ₹${saved.amount.toLocaleString("en-IN")} (${saved.category} • ${saved.paymentMode})`
+          `• ${saved.title} — ₹${saved.amount.toLocaleString("en-IN")} (${saved.category} • ${saved.paymentMode} • ${savedDateStr})`
         );
       }
 
