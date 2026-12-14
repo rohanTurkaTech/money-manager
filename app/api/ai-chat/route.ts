@@ -381,7 +381,11 @@ STRICT DECISION RULES:
       }
 
       const recentUserText = [
-        ...chatHistory.filter((m) => m.role === "user").slice(-2).map((m) => m.content),
+                ...chatHistory
+          .filter((m: { role: string; content: string }) => m.role === "user")
+          .slice(-2)
+          .map((m: { role: string; content: string }) => m.content),
+
         message,
       ].join(" ");
 
