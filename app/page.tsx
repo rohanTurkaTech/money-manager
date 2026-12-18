@@ -540,7 +540,7 @@ export default function DashboardPage() {
                     Money Manager
                   </h1>
                   <span className="text-[11px] font-medium text-slate-400">
-                    Company Workspaces
+                    Company Workspace
                   </span>
                 </div>
               )}
