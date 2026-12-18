@@ -1,22 +1,25 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const token = searchParams.get("token");
   const isInvite = searchParams.get("invite") === "1";
+  const initialEmail = searchParams.get("email") || "";
 
   const [status, setStatus] = useState<"loading" | "set_password" | "success" | "error">(
     isInvite ? "set_password" : "loading"
   );
   const [message, setMessage] = useState(
     isInvite
-      ? "Create a strong password to activate your workspace account."
+      ? "Confirm your email and create a password to activate your account."
       : "Verifying your email address..."
   );
+  const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -63,12 +66,13 @@ function VerifyEmailContent() {
       const res = await fetch("/api/auth/verify-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, password }),
+        body: JSON.stringify({ token, email, password }),
       });
       const data = await res.json();
       if (res.ok) {
         setStatus("success");
         setMessage(data.message);
+        setTimeout(() => router.push("/login"), 1500);
       } else {
         setMessage(data.error || "Failed to verify and set password.");
       }
@@ -91,8 +95,8 @@ function VerifyEmailContent() {
 
         <h1 className="text-xl font-bold text-stone-800">
           {status === "loading" && "Verifying Email"}
-          {status === "set_password" && "Verify & Set Your Password"}
-          {status === "success" && "Account Activated!"}
+          {status === "set_password" && "Verify Email & Set Password"}
+          {status === "success" && "Password Set! Redirecting to Login..."}
           {status === "error" && "Verification Issue"}
         </h1>
 
@@ -100,6 +104,19 @@ function VerifyEmailContent() {
 
         {status === "set_password" && (
           <form onSubmit={handleSetPassword} className="space-y-3 text-left pt-2">
+            <div>
+              <label className="block text-xs font-semibold text-stone-600 mb-1">
+                Email Address
+              </label>
+              <input
+                type="email"
+                required
+                placeholder="Enter your invited email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-white border border-stone-300 rounded-xl text-sm focus:outline-none focus:border-teal-600"
+              />
+            </div>
             <div>
               <label className="block text-xs font-semibold text-stone-600 mb-1">
                 New Password
@@ -131,7 +148,7 @@ function VerifyEmailContent() {
               disabled={submitting}
               className="w-full py-2.5 px-4 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition disabled:opacity-50 cursor-pointer"
             >
-              {submitting ? "Activating..." : "Verify Email & Set Password"}
+              {submitting ? "Activating..." : "Set Password & Continue to Login"}
             </button>
           </form>
         )}
