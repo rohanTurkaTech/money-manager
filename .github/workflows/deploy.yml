@@ -35,8 +35,9 @@ jobs:
           script: |
             mkdir -p ~/money-manager
             printf "%s\n" "${{ secrets.ENV_FILE }}" > ~/money-manager/.env
-            sudo docker pull ${{ secrets.DOCKERHUB_USERNAME }}/money-manager:latest
             sudo docker stop money-manager-docker || true
             sudo docker rm money-manager-docker || true
+            sudo docker system prune -a -f
+            sudo docker pull ${{ secrets.DOCKERHUB_USERNAME }}/money-manager:latest
             sudo docker run -d --name money-manager-docker --restart always -p 3000:3000 --env-file ~/money-manager/.env ${{ secrets.DOCKERHUB_USERNAME }}/money-manager:latest
             sudo docker image prune -f
