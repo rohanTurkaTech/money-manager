@@ -140,7 +140,6 @@ STRICT DECISION RULES:
 6. "chat":
    - For balance/spending Q&A (e.g., "today expenses", "yesterday spending", "total balance"), calculate accurately from the database list above and reply in clean plain text WITHOUT any ** stars.`;
 
-cat << 'EOF' >> app/api/ai-chat/route.ts
 
     const chatHistory = Array.isArray(body?.history)
       ? body.history
