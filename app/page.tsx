@@ -71,7 +71,7 @@ export default function DashboardPage() {
   const [darkMode, setDarkMode] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  const [exportRange, setExportRange] = useState<"2d" | "7d" | "30d" | "all" | "custom">("30d");
+  const [exportRange, setExportRange] = useState<"today" | "2d" | "7d" | "30d" | "all" | "custom">("30d");
   const [exportFrom, setExportFrom] = useState(todayStr);
   const [exportTo, setExportTo] = useState(todayStr);
 
@@ -362,9 +362,11 @@ export default function DashboardPage() {
   };
 
   const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    try {
+      sessionStorage.clear();
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {}
+    window.location.replace("/login");
   };
 
   const handleDownloadCSV = () => {
@@ -373,10 +375,15 @@ export default function DashboardPage() {
       const txDate = new Date(t.date || t.createdAt || todayStr);
       const txDateStr = txDate.toISOString().split("T")[0];
 
+      if (exportRange === "today") {
+        const todayIso = now.toISOString().split("T")[0];
+        return txDateStr === todayIso;
+      }
       if (exportRange === "2d") {
-        const d = new Date(now);
-        d.setDate(now.getDate() - 2);
-        return txDate >= d;
+        const y = new Date(now);
+        y.setDate(now.getDate() - 1);
+        const yIso = y.toISOString().split("T")[0];
+        return txDateStr === yIso;
       }
       if (exportRange === "7d") {
         const d = new Date(now);
@@ -704,9 +711,10 @@ export default function DashboardPage() {
                 <div className="grid grid-cols-2 gap-1.5">
                   {(
                     [
-                      { id: "2d", label: "Last 2 Days" },
-                      { id: "7d", label: "Last 7 Days" },
-                      { id: "30d", label: "Last 1 Month" },
+                      { id: "today", label: "Today" },
+                      { id: "2d", label: "Yesterday" },
+                      { id: "7d", label: "Last Week" },
+                      { id: "30d", label: "Last Month" },
                       { id: "all", label: "All Time" },
                       { id: "custom", label: "Custom Date Range" },
                     ] as const
@@ -1358,8 +1366,8 @@ export default function DashboardPage() {
                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
                      Description
                    </label>
-                   <input
-                     type="text"
+                   <textarea
+                     rows={2}
                      required
                      placeholder="e.g., Office lunch, Client invoice..."
                      className={

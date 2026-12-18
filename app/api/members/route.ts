@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import User, { UserRole } from "@/models/User";
 import { getAuthSession } from "@/lib/auth";
-import { isValidEmail, isValidName, isStrongPassword } from "@/lib/validators";
+import { isValidEmail, isValidName } from "@/lib/validators";
+import { sendMemberInviteEmail } from "@/lib/email";
 
 export async function GET() {
   const session = await getAuthSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  // Block Employee and Guest from viewing workspace members
   if (session.role !== "admin" && session.role !== "manager") {
     return NextResponse.json(
       { error: "Forbidden: You do not have permission to view team members." },
@@ -27,13 +28,10 @@ export async function GET() {
   return NextResponse.json({ members, currentRole: session.role }, { status: 200 });
 }
 
-
-
 export async function POST(req: Request) {
   const session = await getAuthSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  // Only Admin and Manager can add members
   if (session.role !== "admin" && session.role !== "manager") {
     return NextResponse.json(
       { error: "Forbidden: Only Admin and Manager can add team members." },
@@ -41,19 +39,13 @@ export async function POST(req: Request) {
     );
   }
 
-  const { name, email, password, role } = await req.json();
+  const { name, email, role } = await req.json();
 
   if (!name || !isValidName(name)) {
     return NextResponse.json({ error: "Valid name required (min 3 letters)." }, { status: 400 });
   }
   if (!email || !isValidEmail(email)) {
     return NextResponse.json({ error: "Valid email required." }, { status: 400 });
-  }
-  if (!password || !isStrongPassword(password)) {
-    return NextResponse.json(
-      { error: "Password must be 6+ chars with letter, number & special character." },
-      { status: 400 }
-    );
   }
 
   const allowedRoles: UserRole[] =
@@ -73,20 +65,43 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "A user with this email already exists." }, { status: 409 });
   }
 
-  const hashedPassword = await bcrypt.hash(password, 10);
+  const verificationToken = crypto.randomBytes(32).toString("hex");
+  const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const tempPasswordHash = await bcrypt.hash(crypto.randomBytes(16).toString("hex"), 10);
+
   const member = await User.create({
     name: name.trim(),
     email: cleanEmail,
-    password: hashedPassword,
+    password: tempPasswordHash,
     role,
     workspaceId: session.workspaceId,
-    isVerified: true, // Workspace members added by Admin/Manager are pre-verified
+    isVerified: false,
+    verificationToken,
+    verificationTokenExpiry,
   });
+
+  const url = new URL(req.url);
+  const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
+  const baseUrl = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
+
+  try {
+    await sendMemberInviteEmail(cleanEmail, name.trim(), role, verificationToken, baseUrl);
+  } catch (mailErr) {
+    console.error("INVITE EMAIL ERROR:", mailErr);
+    return NextResponse.json(
+      {
+        message: "Member added, but invite email failed to send. Check SES verified email settings.",
+        member: { _id: member._id, name: member.name, email: member.email, role: member.role, isVerified: false },
+      },
+      { status: 201 }
+    );
+  }
 
   return NextResponse.json(
     {
-      message: "Member added successfully",
-      member: { _id: member._id, name: member.name, email: member.email, role: member.role },
+      message: "Invitation sent! Member will verify email and set their password.",
+      member: { _id: member._id, name: member.name, email: member.email, role: member.role, isVerified: false },
     },
     { status: 201 }
   );

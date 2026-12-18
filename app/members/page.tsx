@@ -11,6 +11,7 @@ interface Member {
   name: string;
   email: string;
   role: Role;
+  isVerified?: boolean;
   createdAt?: string;
 }
 
@@ -18,13 +19,12 @@ const ROLE_PERMISSIONS: Record<Role, string> = {
   admin:
     "Full access to all features, members, categories, Edit & Activity History, and settings.",
   manager:
-    "Can add employees/guests, view Edit & Activity History, manage categories, and edit or delete any entry.",
+    "Can add/remove employees & guests, view Edit & Activity History, manage categories, and edit or delete any entry.",
   employee:
     "Can add entries and edit/update only their own entries (cannot delete any entries, view audit history, or manage members).",
   guest:
     "Read-only access (can view workspace entries; cannot add, edit, or delete).",
 };
-
 
 export default function MembersPage() {
   const router = useRouter();
@@ -34,7 +34,6 @@ export default function MembersPage() {
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("employee");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -66,7 +65,6 @@ export default function MembersPage() {
     fetchMembers();
   }, []);
 
-  // Jab tak role verify na ho ya unauthorized ho, kuch render mat karo
   if (loading || !currentRole) {
     return (
       <div className="min-h-screen bg-[#F3F4F1] flex items-center justify-center text-stone-600 text-sm font-medium">
@@ -89,7 +87,7 @@ export default function MembersPage() {
       const res = await fetch("/api/members", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, role }),
+        body: JSON.stringify({ name, email, role }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -97,10 +95,11 @@ export default function MembersPage() {
         return;
       }
 
-      setSuccess(`${name} added as ${role.toUpperCase()}!`);
+      setSuccess(
+        data.message || `Invitation email sent to ${email} to verify & set their password!`
+      );
       setName("");
       setEmail("");
-      setPassword("");
       setRole("employee");
       fetchMembers();
     } catch {
@@ -140,10 +139,17 @@ export default function MembersPage() {
     }
   };
 
+  const canRemoveTarget = (targetRole: Role) => {
+    if (currentRole === "admin") return true;
+    if (currentRole === "manager") {
+      return targetRole === "employee" || targetRole === "guest";
+    }
+    return false;
+  };
+
   return (
     <div className="min-h-screen bg-[#F3F4F1] text-stone-800 py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-4xl mx-auto space-y-6">
-        {/* Top Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
           <div>
             <div className="flex items-center gap-2.5">
@@ -153,7 +159,7 @@ export default function MembersPage() {
               </span>
             </div>
             <p className="text-xs text-stone-500 mt-1">
-              Manage workspace members and role-based access permissions.
+              Invite members via email—they verify their email and set their own password.
             </p>
           </div>
           <Link
@@ -164,7 +170,6 @@ export default function MembersPage() {
           </Link>
         </div>
 
-        {/* Role Permissions Guide */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {(["admin", "manager", "employee", "guest"] as Role[]).map((r) => (
             <div
@@ -179,11 +184,10 @@ export default function MembersPage() {
           ))}
         </div>
 
-        {/* Add Member Form (Visible only to Admin & Manager) */}
         {canAddMembers && (
           <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5 space-y-4">
             <h2 className="text-base font-bold text-stone-800">
-              {currentRole === "admin" ? "Add Workspace Member" : "Add Employee / Guest"}
+              {currentRole === "admin" ? "Invite Workspace Member" : "Invite Employee / Guest"}
             </h2>
 
             {error && (
@@ -197,7 +201,10 @@ export default function MembersPage() {
               </div>
             )}
 
-            <form onSubmit={handleAddMember} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <form
+              onSubmit={handleAddMember}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+            >
               <input
                 type="text"
                 required
@@ -214,37 +221,33 @@ export default function MembersPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 className="px-3.5 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-teal-600"
               />
-              <input
-                type="password"
-                required
-                placeholder="Password (e.g. Emp@123)"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="px-3.5 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-teal-600"
-              />
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as Role)}
-                className="px-3.5 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-teal-600 capitalize"
-              >
-                {assignableRoles.map((r) => (
-                  <option key={r} value={r}>
-                    {r.charAt(0).toUpperCase() + r.slice(1)}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <select
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as Role)}
+                  className="w-full appearance-none pl-3.5 pr-9 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-teal-600 capitalize cursor-pointer"
+                >
+                  {assignableRoles.map((r) => (
+                    <option key={r} value={r}>
+                      {r.charAt(0).toUpperCase() + r.slice(1)}
+                    </option>
+                  ))}
+                </select>
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-stone-500 text-xs">
+                  ▼
+                </span>
+              </div>
               <button
                 type="submit"
                 disabled={submitting}
                 className="py-2.5 px-4 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition disabled:opacity-50 cursor-pointer"
               >
-                {submitting ? "Adding..." : "+ Add Member"}
+                {submitting ? "Sending Invite..." : "✉ Send Invite"}
               </button>
             </form>
           </div>
         )}
 
-        {/* Members List */}
         <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5 space-y-4">
           <h2 className="text-base font-bold text-stone-800">
             Workspace Members ({members.length})
@@ -261,30 +264,42 @@ export default function MembersPage() {
                     {m.name?.charAt(0) || "U"}
                   </div>
                   <div>
-                    <p className="text-sm font-bold text-stone-800">{m.name}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-bold text-stone-800">{m.name}</p>
+                      {m.isVerified === false && (
+                        <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-800">
+                          Pending Setup
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-stone-500">{m.email}</p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2.5">
                   {currentRole === "admin" ? (
-                    <select
-                      value={m.role}
-                      onChange={(e) => handleRoleChange(m._id, e.target.value as Role)}
-                      className="px-3 py-1.5 bg-stone-100 border border-stone-200 rounded-lg text-xs font-semibold capitalize cursor-pointer"
-                    >
-                      <option value="admin">Admin</option>
-                      <option value="manager">Manager</option>
-                      <option value="employee">Employee</option>
-                      <option value="guest">Guest</option>
-                    </select>
+                    <div className="relative">
+                      <select
+                        value={m.role}
+                        onChange={(e) => handleRoleChange(m._id, e.target.value as Role)}
+                        className="appearance-none pl-3 pr-8 py-1.5 bg-stone-100 border border-stone-200 rounded-lg text-xs font-semibold capitalize cursor-pointer focus:outline-none focus:border-teal-600"
+                      >
+                        <option value="admin">Admin</option>
+                        <option value="manager">Manager</option>
+                        <option value="employee">Employee</option>
+                        <option value="guest">Guest</option>
+                      </select>
+                      <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-stone-500 text-[10px]">
+                        ▼
+                      </span>
+                    </div>
                   ) : (
                     <span className="px-2.5 py-1 bg-stone-200/80 text-stone-700 rounded-lg text-xs font-bold uppercase">
                       {m.role}
                     </span>
                   )}
 
-                  {currentRole === "admin" && (
+                  {canRemoveTarget(m.role) && (
                     <button
                       type="button"
                       onClick={() => handleRemoveMember(m._id)}

@@ -34,8 +34,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const session = await getAuthSession();
-  if (!session || session.role !== "admin") {
-    return NextResponse.json({ error: "Forbidden: Only Admin can remove members." }, { status: 403 });
+  if (!session || (session.role !== "admin" && session.role !== "manager")) {
+    return NextResponse.json(
+      { error: "Forbidden: Only Admin and Manager can remove members." },
+      { status: 403 }
+    );
   }
 
   const { id } = await params;
@@ -44,6 +47,23 @@ export async function DELETE(
   }
 
   await connectDB();
-  await User.findOneAndDelete({ _id: id, workspaceId: session.workspaceId });
+  const targetMember = await User.findOne({ _id: id, workspaceId: session.workspaceId });
+  if (!targetMember) {
+    return NextResponse.json({ error: "Member not found in this workspace." }, { status: 404 });
+  }
+
+  // Manager can only remove employee or guest
+  if (
+    session.role === "manager" &&
+    targetMember.role !== "employee" &&
+    targetMember.role !== "guest"
+  ) {
+    return NextResponse.json(
+      { error: "Managers can only remove Employee or Guest members." },
+      { status: 403 }
+    );
+  }
+
+  await User.findByIdAndDelete(id);
   return NextResponse.json({ message: "Member removed" }, { status: 200 });
 }

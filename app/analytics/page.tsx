@@ -321,7 +321,7 @@ export default function AnalyticsPage() {
   const presetOptions: { id: DatePreset; label: string }[] = [
     { id: "ALL", label: "All Time" },
     { id: "TODAY", label: "Today" },
-    { id: "LAST_DAY", label: "Last Day" },
+    { id: "LAST_DAY", label: "Yesterday" },
     { id: "LAST_WEEK", label: "Last Week" },
     { id: "LAST_MONTH", label: "Last Month" },
     { id: "CUSTOM", label: "Custom Date" },
