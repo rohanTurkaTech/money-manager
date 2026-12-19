@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 interface Transaction {
   _id: string;
@@ -192,6 +193,17 @@ function EnterpriseBreakdownCard({
 }
 
 export default function AnalyticsPage() {
+  const router = useRouter();
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && (e.code === "KeyB" || e.key.toLowerCase() === "b" || e.key === "∫")) {
+        e.preventDefault();
+        router.push("/");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [router]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 

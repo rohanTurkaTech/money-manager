@@ -42,7 +42,7 @@ export default function AiExpenseChatbot({
   // Shortcut #2: Esc -> Close AI Assistant
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.code === "KeyK") {
+      if (((e.metaKey || e.ctrlKey || e.altKey) && (e.code === "KeyK" || e.key.toLowerCase() === "k" || e.key === "˚"))) {
         e.preventDefault();
         setOpen(true);
         setTimeout(() => inputRef.current?.focus(), 60);
@@ -138,7 +138,7 @@ export default function AiExpenseChatbot({
               <div>
                 <p className="text-xs font-bold leading-none">Money Manager AI</p>
                 <p className="text-[10px] text-teal-100 mt-0.5">
-                  Cmd/Ctrl+K to open • Esc to close
+                  Opt/Alt+K or Cmd/Ctrl+K • Esc to close
                 </p>
               </div>
             </div>

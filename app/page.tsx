@@ -5,6 +5,7 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DEFAULT_CATEGORY_TREE, DeepCategoryTree } from "@/lib/categories";
+import { useDashboardShortcuts } from "@/lib/useDashboardShortcuts";
 
 interface Transaction {
   _id: string;
@@ -41,6 +42,7 @@ const STANDARD_PAYMENT_MODES = ["UPI", "Cash", "Card", "Bank", "Cheque"] as cons
 export default function DashboardPage() {
   const router = useRouter();
   const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const filterBarRef = useRef<HTMLDivElement | null>(null);
   const [selectedTxIndex, setSelectedTxIndex] = useState<number>(0);
   const todayStr = new Date().toISOString().split("T")[0];
 
@@ -506,6 +508,23 @@ export default function DashboardPage() {
     .reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
 
   const totalBalance = totalIncome - totalExpense;
+
+  useDashboardShortcuts({
+    amountInputRef,
+    filterBarRef,
+    filteredTransactions,
+    selectedTxIndex,
+    setSelectedTxIndex,
+    setFormData,
+    setSidebarCollapsed,
+    canAddOrEdit,
+    canDelete,
+    handleEditClick,
+    handleDelete,
+    pushRoute: (path) => router.push(path),
+  });
+
+
 
   return (
     <div
@@ -1112,6 +1131,11 @@ export default function DashboardPage() {
                         <input
                           ref={amountInputRef}
                           type="number"
+                          onCompositionEnd={(e) => {
+                            const cleaned = e.currentTarget.value.replace(/[^0-9.]/g, "");
+                            e.currentTarget.value = cleaned;
+                            setFormData((prev) => ({ ...prev, amount: cleaned }));
+                          }}
                           required
                           min="1"
                           placeholder="500"
@@ -1492,9 +1516,7 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Multi-Filter Row */}
-                            {/* Multi-Filter Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+              <div ref={filterBarRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
                 <input
                   type="text"
                   placeholder="Search title, category, member..."

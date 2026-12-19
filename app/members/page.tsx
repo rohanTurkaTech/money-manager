@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { isValidEmail, isValidName, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
 
@@ -45,6 +45,11 @@ export default function MembersPage() {
   const [submitting, setSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
+
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const roleSelectRef = useRef<HTMLSelectElement | null>(null);
+  const submitBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -132,29 +137,93 @@ export default function MembersPage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isTyping =
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable);
-
-      if (e.altKey && e.code === "KeyB") {
+      if (e.altKey && (e.code === "KeyB" || e.key.toLowerCase() === "b" || e.key === "∫")) {
         e.preventDefault();
         router.push("/");
         return;
       }
 
-      if (isTyping || members.length === 0) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const formElements = [
+        nameInputRef.current,
+        emailInputRef.current,
+        roleSelectRef.current,
+        submitBtnRef.current,
+      ].filter(Boolean) as HTMLElement[];
+
+      const formIdx = activeEl ? formElements.indexOf(activeEl) : -1;
+
+      if (formIdx !== -1) {
+        if (activeEl instanceof HTMLSelectElement) {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            try {
+              (activeEl as HTMLSelectElement & { showPicker?: () => void }).showPicker?.();
+            } catch {}
+            return;
+          }
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            return;
+          }
+        }
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          activeEl?.blur();
+          if (members.length > 0) setSelectedIndex(0);
+          return;
+        }
+
+        if (e.key === "ArrowRight") {
+          const isInput = activeEl instanceof HTMLInputElement;
+          const atEnd =
+            !isInput ||
+            activeEl.selectionStart === null ||
+            activeEl.selectionStart === activeEl.value.length;
+          if (atEnd && formIdx < formElements.length - 1) {
+            e.preventDefault();
+            formElements[formIdx + 1].focus();
+          }
+          return;
+        }
+
+        if (e.key === "ArrowLeft") {
+          const isInput = activeEl instanceof HTMLInputElement;
+          const atStart =
+            !isInput ||
+            activeEl.selectionStart === null ||
+            activeEl.selectionStart === 0;
+          if (atStart && formIdx > 0) {
+            e.preventDefault();
+            formElements[formIdx - 1].focus();
+          }
+          return;
+        }
+        return;
+      }
+
+      if (members.length === 0) return;
 
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setSelectedIndex((prev) => (prev + 1) % members.length);
+        if (selectedIndex >= members.length - 1 && nameInputRef.current) {
+          setSelectedIndex(-1);
+          nameInputRef.current.focus();
+        } else {
+          setSelectedIndex((prev) => (prev < 0 ? 0 : prev + 1));
+        }
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setSelectedIndex((prev) => (prev - 1 + members.length) % members.length);
-      } else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && currentRole === "admin") {
+        if (selectedIndex <= 0 && nameInputRef.current) {
+          setSelectedIndex(-1);
+          nameInputRef.current.focus();
+        } else {
+          setSelectedIndex((prev) => Math.max(0, prev - 1));
+        }
+      } else if (
+        (e.key === "ArrowRight" || e.key === "ArrowLeft") &&
+        currentRole === "admin" &&
+        selectedIndex >= 0
+      ) {
         e.preventDefault();
         const activeMember = members[selectedIndex];
         if (!activeMember) return;
@@ -164,7 +233,7 @@ export default function MembersPage() {
             ? (currIdx + 1) % ALL_ROLES.length
             : (currIdx - 1 + ALL_ROLES.length) % ALL_ROLES.length;
         handleRoleChange(activeMember._id, ALL_ROLES[nextIdx]);
-      } else if (e.key === "Delete" || e.key === "Backspace") {
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedIndex >= 0) {
         const activeMember = members[selectedIndex];
         if (activeMember && canRemoveTarget(activeMember.role)) {
           e.preventDefault();
@@ -173,8 +242,8 @@ export default function MembersPage() {
       }
     };
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [members, selectedIndex, currentRole, router, canRemoveTarget, handleRoleChange, handleRemoveMember]);
 
   if (loading || !currentRole) {
@@ -247,7 +316,7 @@ export default function MembersPage() {
               </span>
             </div>
             <p className="text-xs text-stone-500 mt-1">
-              Shortcuts: ↑/↓ Select • {currentRole === "admin" ? "←/→ Change Role • " : ""}Del Remove • Alt/Opt+B Back
+              Shortcuts: ↑/↓ Form & List • ←/→ Move Fields/Roles • Enter Submit • Del Remove • Alt/Opt+B Back
             </p>
           </div>
           <Link
@@ -295,26 +364,32 @@ export default function MembersPage() {
               className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
             >
               <input
+                ref={nameInputRef}
                 type="text"
                 required
                 placeholder="Full Name"
                 value={name}
+                onFocus={() => setSelectedIndex(-1)}
                 onChange={(e) => setName(e.target.value)}
-                className="px-3.5 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-teal-600"
+                className="px-3.5 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-600"
               />
               <input
+                ref={emailInputRef}
                 type="email"
                 required
                 placeholder="Email Address (e.g. a@domain.com)"
                 value={email}
+                onFocus={() => setSelectedIndex(-1)}
                 onChange={(e) => setEmail(e.target.value)}
-                className="px-3.5 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-teal-600"
+                className="px-3.5 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-600"
               />
               <div className="relative">
                 <select
+                  ref={roleSelectRef}
                   value={role}
+                  onFocus={() => setSelectedIndex(-1)}
                   onChange={(e) => setRole(e.target.value as Role)}
-                  className="w-full appearance-none pl-3.5 pr-9 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-teal-600 capitalize cursor-pointer"
+                  className="w-full appearance-none pl-3.5 pr-9 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/40 focus:border-teal-600 capitalize cursor-pointer"
                 >
                   {assignableRoles.map((r) => (
                     <option key={r} value={r}>
@@ -327,11 +402,12 @@ export default function MembersPage() {
                 </span>
               </div>
               <button
+                ref={submitBtnRef}
                 type="submit"
                 disabled={submitting}
-                className="py-2.5 px-4 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition disabled:opacity-50 cursor-pointer"
+                className="py-2.5 px-4 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition disabled:opacity-50 cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-500"
               >
-                {submitting ? "Sending Invite..." : "✉ Send Invite"}
+                {submitting ? "Sending Invite..." : "Send Invite →"}
               </button>
             </form>
           </div>
