@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import { isStrongPassword } from "@/lib/validators";
+import { sendVerificationEmail, sendMemberInviteEmail } from "@/lib/email";
 
 export async function POST(req: Request) {
   try {
@@ -21,9 +23,42 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!user.verificationTokenExpiry || new Date() > new Date(user.verificationTokenExpiry)) {
+    const isExpired =
+      !user.verificationTokenExpiry || new Date() > new Date(user.verificationTokenExpiry);
+
+    if (isExpired) {
+      const newToken = crypto.randomBytes(32).toString("hex");
+      user.verificationToken = newToken;
+      user.verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
+      await user.save();
+
+      const url = new URL(req.url);
+      const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+      const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
+      const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
+
+      const isInvitedMember =
+        Boolean(user.workspaceId) && user.workspaceId.toString() !== user._id.toString();
+
+      try {
+        if (isInvitedMember) {
+          await sendMemberInviteEmail(user.email, user.name, user.role, newToken, origin);
+        } else {
+          await sendVerificationEmail(user.email, user.name, newToken, origin);
+        }
+      } catch (mailErr) {
+        console.error("VERIFY RESEND EMAIL ERROR:", mailErr);
+        return NextResponse.json(
+          { error: "Verification link expired, but failed to send new email." },
+          { status: 500 }
+        );
+      }
+
       return NextResponse.json(
-        { error: "This verification link has expired. Please request a new link." },
+        {
+          error:
+            "Your verification link expired (10m limit). A fresh verification link has been sent to your email!",
+        },
         { status: 410 }
       );
     }

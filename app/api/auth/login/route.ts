@@ -39,11 +39,21 @@ export async function POST(req: Request) {
         const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
         const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
 
-        const isInvitedMember = user.workspaceId && user.workspaceId.toString() !== user._id.toString();
-        if (isInvitedMember) {
-          await sendMemberInviteEmail(user.email, user.name, user.role, newToken, origin);
-        } else {
-          await sendVerificationEmail(user.email, user.name, newToken, origin);
+        const isInvitedMember =
+          Boolean(user.workspaceId) && user.workspaceId.toString() !== user._id.toString();
+
+        try {
+          if (isInvitedMember) {
+            await sendMemberInviteEmail(user.email, user.name, user.role, newToken, origin);
+          } else {
+            await sendVerificationEmail(user.email, user.name, newToken, origin);
+          }
+        } catch (mailErr) {
+          console.error("RESEND VERIFICATION MAIL ERROR:", mailErr);
+          return NextResponse.json(
+            { error: "Verification link expired, but failed to send new email. Check SMTP settings." },
+            { status: 500 }
+          );
         }
 
         return NextResponse.json(
