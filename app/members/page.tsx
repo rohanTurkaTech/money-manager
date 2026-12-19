@@ -495,7 +495,7 @@ export default function MembersPage() {
                       className="min-w-[72px] px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold cursor-pointer flex items-center justify-center disabled:opacity-70"
                     >
                       {deletingId === m._id ? (
-                        <span className="w-3.5 h-3.5 border-2 border-rose-600 border-t-transparent rounded-full animate-spin" />
+                        <span className="w-10 h-1.5 bg-rose-200 rounded-full overflow-hidden block"><span className="block h-full w-1/2 bg-rose-600 rounded-full animate-pulse" /></span>
                       ) : (
                         "Remove"
                       )}

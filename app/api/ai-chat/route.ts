@@ -410,7 +410,48 @@ STRICT DECISION RULES:
         );
       }
 
-      const missingDateItem = validItems.find((t) => !t.hasExplicitDate || !t.date?.trim());
+      const recentUserText = [
+        ...chatHistory
+          .filter((m: { role: string; content: string }) => m.role === "user")
+          .slice(-2)
+          .map((m: { role: string; content: string }) => m.content),
+        message,
+      ].join(" ");
+
+      const vagueTitle = validItems.find((t) =>
+        /^(expense|expenses|some expense|some expenses|income|transaction|entry|spent|spend|general)$/i.test(
+          t.title.trim()
+        )
+      );
+
+      const hasDateWord =
+        /\b(today|aaj|abhi|yesterday|kal|beeta kal|last night|day before yesterday|parso|days? ago|din pehle|jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|september|oct|october|nov|november|dec|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}[\/\-]\d{1,2}|\d{4}-\d{2}-\d{2}|\d{1,2}\s*(st|nd|rd|th))\b/i.test(
+          recentUserText
+        );
+
+      if (vagueTitle && !hasDateWord) {
+        return NextResponse.json(
+          {
+            reply: `Got it (₹${vagueTitle.amount}). What was this ${vagueTitle.type} for, and which date should I record it for (e.g., Today, Yesterday, or a specific date)?`,
+            created: false,
+          },
+          { status: 200 }
+        );
+      }
+
+      if (vagueTitle) {
+        return NextResponse.json(
+          {
+            reply: `What was this ₹${vagueTitle.amount} ${vagueTitle.type} for?`,
+            created: false,
+          },
+          { status: 200 }
+        );
+      }
+
+      const missingDateItem = validItems.find(
+        (t) => !hasDateWord || !t.hasExplicitDate || !t.date?.trim()
+      );
       if (missingDateItem) {
         return NextResponse.json(
           {
