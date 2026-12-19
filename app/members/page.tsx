@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
+import { isValidEmail, isValidName, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
 
 type Role = "admin" | "manager" | "employee" | "guest";
 
@@ -12,6 +13,7 @@ interface Member {
   email: string;
   role: Role;
   isVerified?: boolean;
+  inviteLink?: string;
   createdAt?: string;
 }
 
@@ -26,6 +28,8 @@ const ROLE_PERMISSIONS: Record<Role, string> = {
     "Read-only access (can view workspace entries; cannot add, edit, or delete).",
 };
 
+const ALL_ROLES: Role[] = ["admin", "manager", "employee", "guest"];
+
 export default function MembersPage() {
   const router = useRouter();
   const [members, setMembers] = useState<Member[]>([]);
@@ -37,7 +41,15 @@ export default function MembersPage() {
   const [role, setRole] = useState<Role>("employee");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [toast, setToast] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState<number>(0);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3500);
+  }, []);
 
   const fetchMembers = async () => {
     try {
@@ -65,6 +77,106 @@ export default function MembersPage() {
     fetchMembers();
   }, []);
 
+  const canRemoveTarget = useCallback(
+    (targetRole: Role) => {
+      if (currentRole === "admin") return true;
+      if (currentRole === "manager") {
+        return targetRole === "employee" || targetRole === "guest";
+      }
+      return false;
+    },
+    [currentRole]
+  );
+
+  const handleRoleChange = useCallback(
+    async (memberId: string, newRole: Role) => {
+      setError("");
+      setSuccess("");
+      const res = await fetch(`/api/members/${memberId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: newRole }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast(`Role updated to ${newRole.toUpperCase()}`);
+        fetchMembers();
+      } else {
+        setError(data.error || "Failed to update role");
+      }
+    },
+    [showToast]
+  );
+
+  const handleRemoveMember = useCallback(
+    async (member: Member) => {
+      if (deletingId) return;
+      setError("");
+      setSuccess("");
+      setDeletingId(member._id);
+      try {
+        const res = await fetch(`/api/members/${member._id}`, { method: "DELETE" });
+        const data = await res.json();
+        if (res.ok) {
+          showToast(`${member.name} deleted successfully`);
+          fetchMembers();
+        } else {
+          setError(data.error || "Failed to remove member");
+        }
+      } finally {
+        setDeletingId(null);
+      }
+    },
+    [deletingId, showToast]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if (e.altKey && e.code === "KeyB") {
+        e.preventDefault();
+        router.push("/");
+        return;
+      }
+
+      if (isTyping || members.length === 0) return;
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSelectedIndex((prev) => (prev + 1) % members.length);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSelectedIndex((prev) => (prev - 1 + members.length) % members.length);
+      } else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && currentRole === "admin") {
+        e.preventDefault();
+        const activeMember = members[selectedIndex];
+        if (!activeMember) return;
+        const currIdx = ALL_ROLES.indexOf(activeMember.role);
+        const nextIdx =
+          e.key === "ArrowRight"
+            ? (currIdx + 1) % ALL_ROLES.length
+            : (currIdx - 1 + ALL_ROLES.length) % ALL_ROLES.length;
+        handleRoleChange(activeMember._id, ALL_ROLES[nextIdx]);
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        const activeMember = members[selectedIndex];
+        if (activeMember && canRemoveTarget(activeMember.role)) {
+          e.preventDefault();
+          handleRemoveMember(activeMember);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [members, selectedIndex, currentRole, router, canRemoveTarget, handleRoleChange, handleRemoveMember]);
+
   if (loading || !currentRole) {
     return (
       <div className="min-h-screen bg-[#F3F4F1] flex items-center justify-center text-stone-600 text-sm font-medium">
@@ -81,13 +193,22 @@ export default function MembersPage() {
     e.preventDefault();
     setError("");
     setSuccess("");
-    setSubmitting(true);
 
+    if (!isValidName(name)) {
+      setError("Name must contain only letters (minimum 3 characters).");
+      return;
+    }
+    if (!isValidEmail(email)) {
+      setError(EMAIL_VALIDATION_ERROR);
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const res = await fetch("/api/members", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, role }),
+        body: JSON.stringify({ name: name.trim(), email: email.trim(), role }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -95,9 +216,7 @@ export default function MembersPage() {
         return;
       }
 
-      setSuccess(
-        data.message || `Invitation email sent to ${email} to verify & set their password!`
-      );
+      setSuccess(data.message || `Invitation email sent to ${email} (valid for 10 minutes)!`);
       setName("");
       setEmail("");
       setRole("employee");
@@ -109,46 +228,15 @@ export default function MembersPage() {
     }
   };
 
-  const handleRoleChange = async (memberId: string, newRole: Role) => {
-    setError("");
-    setSuccess("");
-    const res = await fetch(`/api/members/${memberId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: newRole }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setSuccess("Member role updated!");
-      fetchMembers();
-    } else {
-      setError(data.error || "Failed to update role");
-    }
-  };
-
-  const handleRemoveMember = async (memberId: string) => {
-    setError("");
-    setSuccess("");
-    const res = await fetch(`/api/members/${memberId}`, { method: "DELETE" });
-    const data = await res.json();
-    if (res.ok) {
-      setSuccess("Member removed from workspace.");
-      fetchMembers();
-    } else {
-      setError(data.error || "Failed to remove member");
-    }
-  };
-
-  const canRemoveTarget = (targetRole: Role) => {
-    if (currentRole === "admin") return true;
-    if (currentRole === "manager") {
-      return targetRole === "employee" || targetRole === "guest";
-    }
-    return false;
-  };
-
   return (
     <div className="min-h-screen bg-[#F3F4F1] text-stone-800 py-8 px-4 sm:px-6 lg:px-8">
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2">
+          <span className="text-teal-400">✓</span>
+          <span>{toast}</span>
+        </div>
+      )}
+
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
           <div>
@@ -159,7 +247,7 @@ export default function MembersPage() {
               </span>
             </div>
             <p className="text-xs text-stone-500 mt-1">
-              Invite members via email—they verify their email and set their own password.
+              Shortcuts: ↑/↓ Select • {currentRole === "admin" ? "←/→ Change Role • " : ""}Del Remove • Alt/Opt+B Back
             </p>
           </div>
           <Link
@@ -203,6 +291,7 @@ export default function MembersPage() {
 
             <form
               onSubmit={handleAddMember}
+              noValidate
               className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
             >
               <input
@@ -216,7 +305,7 @@ export default function MembersPage() {
               <input
                 type="email"
                 required
-                placeholder="Email Address"
+                placeholder="Email Address (e.g. a@domain.com)"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="px-3.5 py-2.5 bg-stone-100/80 border border-stone-200 rounded-xl text-sm focus:bg-white focus:outline-none focus:border-teal-600"
@@ -233,8 +322,8 @@ export default function MembersPage() {
                     </option>
                   ))}
                 </select>
-                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-stone-500 text-xs">
-                  ▼
+                <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-stone-500 text-xs font-bold">
+                  ▾
                 </span>
               </div>
               <button
@@ -254,10 +343,14 @@ export default function MembersPage() {
           </h2>
 
           <div className="divide-y divide-stone-200/80">
-            {members.map((m) => (
+            {members.map((m, idx) => (
               <div
                 key={m._id}
-                className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                onClick={() => setSelectedIndex(idx)}
+                className={
+                  "py-3.5 px-2.5 -mx-2.5 rounded-xl flex flex-wrap items-center justify-between gap-3 transition cursor-pointer " +
+                  (selectedIndex === idx ? "bg-teal-50/70 ring-1 ring-teal-500/40" : "")
+                }
               >
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center uppercase">
@@ -267,9 +360,24 @@ export default function MembersPage() {
                     <div className="flex items-center gap-2">
                       <p className="text-sm font-bold text-stone-800">{m.name}</p>
                       {m.isVerified === false && (
-                        <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-800">
-                          Pending Setup
-                        </span>
+                        <>
+                          <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-800">
+                            Pending Setup
+                          </span>
+                          {m.inviteLink && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigator.clipboard.writeText(m.inviteLink!);
+                                showToast("Invite link copied!");
+                              }}
+                              className="px-2 py-0.5 text-[10px] font-bold rounded bg-teal-100 hover:bg-teal-200 text-teal-800 cursor-pointer"
+                            >
+                              📋 Copy Link
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                     <p className="text-xs text-stone-500">{m.email}</p>
@@ -281,6 +389,7 @@ export default function MembersPage() {
                     <div className="relative">
                       <select
                         value={m.role}
+                        onClick={(e) => e.stopPropagation()}
                         onChange={(e) => handleRoleChange(m._id, e.target.value as Role)}
                         className="appearance-none pl-3 pr-8 py-1.5 bg-stone-100 border border-stone-200 rounded-lg text-xs font-semibold capitalize cursor-pointer focus:outline-none focus:border-teal-600"
                       >
@@ -289,8 +398,8 @@ export default function MembersPage() {
                         <option value="employee">Employee</option>
                         <option value="guest">Guest</option>
                       </select>
-                      <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-stone-500 text-[10px]">
-                        ▼
+                      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-500 text-[11px] font-bold">
+                        ▾
                       </span>
                     </div>
                   ) : (
@@ -302,10 +411,18 @@ export default function MembersPage() {
                   {canRemoveTarget(m.role) && (
                     <button
                       type="button"
-                      onClick={() => handleRemoveMember(m._id)}
-                      className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold cursor-pointer"
+                      disabled={deletingId === m._id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveMember(m);
+                      }}
+                      className="min-w-[72px] px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold cursor-pointer flex items-center justify-center disabled:opacity-70"
                     >
-                      Remove
+                      {deletingId === m._id ? (
+                        <span className="w-3.5 h-3.5 border-2 border-rose-600 border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        "Remove"
+                      )}
                     </button>
                   )}
                 </div>

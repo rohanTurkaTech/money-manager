@@ -4,25 +4,15 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
-import { isValidEmail, isStrongPassword } from "@/lib/validators";
-import { sendVerificationEmail } from "@/lib/email";
+import { isValidEmail, isStrongPassword, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
+import { sendVerificationEmail, sendMemberInviteEmail } from "@/lib/email";
 
 export async function POST(req: Request) {
   try {
     const { email, password } = await req.json();
 
     if (!email || !isValidEmail(email)) {
-      return NextResponse.json(
-        { error: "Please enter a valid email address (e.g. name@domain.com)." },
-        { status: 400 }
-      );
-    }
-
-    if (!password || !isStrongPassword(password)) {
-      return NextResponse.json(
-        { error: "Password must be 6+ chars with a letter, number & special character." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: EMAIL_VALIDATION_ERROR }, { status: 400 });
     }
 
     await connectDB();
@@ -34,17 +24,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return NextResponse.json(
-        { error: "Incorrect password. Please check and try again." },
-        { status: 401 }
-      );
-    }
-
-    // Block unverified users & auto-resend if the 10-minute link expired
     if (user.isVerified === false) {
-      const isExpired = !user.verificationTokenExpiry || new Date() > new Date(user.verificationTokenExpiry);
+      const isExpired =
+        !user.verificationTokenExpiry || new Date() > new Date(user.verificationTokenExpiry);
 
       if (isExpired) {
         const newToken = crypto.randomBytes(32).toString("hex");
@@ -52,18 +34,48 @@ export async function POST(req: Request) {
         user.verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
         await user.save();
 
-        const origin = req.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-        await sendVerificationEmail(user.email, user.name, newToken, origin);
+        const url = new URL(req.url);
+        const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+        const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
+        const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
+
+        const isInvitedMember = user.workspaceId && user.workspaceId.toString() !== user._id.toString();
+        if (isInvitedMember) {
+          await sendMemberInviteEmail(user.email, user.name, user.role, newToken, origin);
+        } else {
+          await sendVerificationEmail(user.email, user.name, newToken, origin);
+        }
 
         return NextResponse.json(
-          { error: "Your verification link expired. A new verification link has been sent to your email!" },
+          {
+            error:
+              "Your verification link expired (10m limit). A fresh verification link has been sent to your email!",
+          },
           { status: 403 }
         );
       }
 
       return NextResponse.json(
-        { error: "Email not verified. Please check your inbox and click the verification link first." },
+        {
+          error:
+            "Your email is under verification. Please check your mailbox for verification.",
+        },
         { status: 403 }
+      );
+    }
+
+    if (!password || !isStrongPassword(password)) {
+      return NextResponse.json(
+        { error: "Password must be 6+ chars with a letter, number & special character." },
+        { status: 400 }
+      );
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      return NextResponse.json(
+        { error: "Incorrect password. Please check and try again." },
+        { status: 401 }
       );
     }
 

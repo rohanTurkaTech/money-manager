@@ -41,3 +41,25 @@ jobs:
             sudo docker pull ${{ secrets.DOCKERHUB_USERNAME }}/money-manager:latest
             sudo docker run -d --name money-manager-docker --restart always -p 3000:3000 --env-file ~/money-manager/.env ${{ secrets.DOCKERHUB_USERNAME }}/money-manager:latest
             sudo docker image prune -f
+
+      - name: Send Deployment Success Email
+        if: success()
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            sudo docker exec money-manager-docker bun -e '
+              const nodemailer = require("nodemailer");
+              const t = nodemailer.createTransport({
+                service: "gmail",
+                auth: { user: process.env.SMTP_EMAIL, pass: process.env.SMTP_PASS }
+              });
+              t.sendMail({
+                from: process.env.SMTP_EMAIL,
+                to: process.env.SMTP_EMAIL,
+                subject: "✅ Money Manager Deployed Successfully on AWS EC2",
+                text: "Your latest commit (${{ github.sha }}) has been built and deployed live on http://${{ secrets.EC2_HOST }}:3000."
+              }).then(() => console.log("Deploy email sent!")).catch(console.error);
+            '

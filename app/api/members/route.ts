@@ -4,10 +4,10 @@ import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import User, { UserRole } from "@/models/User";
 import { getAuthSession } from "@/lib/auth";
-import { isValidEmail, isValidName } from "@/lib/validators";
+import { isValidEmail, isValidName, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
 import { sendMemberInviteEmail } from "@/lib/email";
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await getAuthSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -18,12 +18,29 @@ export async function GET() {
     );
   }
 
+  const url = new URL(req.url);
+  const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
+  const baseUrl = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
+
   await connectDB();
-  const members = await User.find({
+  const rawMembers = await User.find({
     $or: [{ workspaceId: session.workspaceId }, { _id: session.workspaceId }],
   })
-    .select("name email role isVerified createdAt")
+    .select("name email role isVerified verificationToken createdAt")
     .sort({ createdAt: 1 });
+
+  const members = rawMembers.map((m) => ({
+    _id: m._id,
+    name: m.name,
+    email: m.email,
+    role: m.role,
+    isVerified: m.isVerified,
+    inviteLink:
+      m.isVerified === false && m.verificationToken
+        ? `${baseUrl}/verify-email?token=${m.verificationToken}&invite=1&email=${encodeURIComponent(m.email)}`
+        : undefined,
+  }));
 
   return NextResponse.json({ members, currentRole: session.role }, { status: 200 });
 }
@@ -45,7 +62,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Valid name required (min 3 letters)." }, { status: 400 });
   }
   if (!email || !isValidEmail(email)) {
-    return NextResponse.json({ error: "Valid email required." }, { status: 400 });
+    return NextResponse.json({ error: EMAIL_VALIDATION_ERROR }, { status: 400 });
   }
 
   const allowedRoles: UserRole[] =
@@ -66,7 +83,7 @@ export async function POST(req: Request) {
   }
 
   const verificationToken = crypto.randomBytes(32).toString("hex");
-  const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
   const tempPasswordHash = await bcrypt.hash(crypto.randomBytes(16).toString("hex"), 10);
 
   const member = await User.create({
@@ -84,24 +101,22 @@ export async function POST(req: Request) {
   const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
   const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
   const baseUrl = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
+  const inviteLink = `${baseUrl}/verify-email?token=${verificationToken}&invite=1&email=${encodeURIComponent(cleanEmail)}`;
 
-  try {
-    await sendMemberInviteEmail(cleanEmail, name.trim(), role, verificationToken, baseUrl);
-  } catch (mailErr) {
-    console.error("INVITE EMAIL ERROR:", mailErr);
-    return NextResponse.json(
-      {
-        message: "Member added, but invite email failed to send. Check SES verified email settings.",
-        member: { _id: member._id, name: member.name, email: member.email, role: member.role, isVerified: false },
-      },
-      { status: 201 }
-    );
-  }
+  await sendMemberInviteEmail(cleanEmail, name.trim(), role, verificationToken, baseUrl);
 
   return NextResponse.json(
     {
-      message: "Invitation sent! Member will verify email and set their password.",
-      member: { _id: member._id, name: member.name, email: member.email, role: member.role, isVerified: false },
+      message: `Invitation email sent to ${cleanEmail} (valid for 10 minutes)!`,
+      inviteLink,
+      member: {
+        _id: member._id,
+        name: member.name,
+        email: member.email,
+        role: member.role,
+        isVerified: false,
+        inviteLink,
+      },
     },
     { status: 201 }
   );

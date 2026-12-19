@@ -1,7 +1,7 @@
 "use client";
 import SidebarPieChart from "@/components/SidebarPieChart";
 import AiExpenseChatbot from "@/components/AiExpenseChatbot";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DEFAULT_CATEGORY_TREE, DeepCategoryTree } from "@/lib/categories";
@@ -40,6 +40,8 @@ const STANDARD_PAYMENT_MODES = ["UPI", "Cash", "Card", "Bank", "Cheque"] as cons
 
 export default function DashboardPage() {
   const router = useRouter();
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedTxIndex, setSelectedTxIndex] = useState<number>(0);
   const todayStr = new Date().toISOString().split("T")[0];
 
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -276,7 +278,12 @@ export default function DashboardPage() {
 
   const handleSubmitTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canAddOrEdit || !formData.title || !formData.amount) return;
+    if (!canAddOrEdit || !formData.amount) return;
+    const finalTitle =
+      formData.title.trim() ||
+      formData.subCategory?.trim() ||
+      formData.category?.trim() ||
+      (formData.type === "income" ? "Income" : "Expense");
 
     const finalPaymentMode =
       selectedModeOption === "Other"
@@ -292,8 +299,8 @@ export default function DashboardPage() {
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: formData.title,
-          description: formData.title,
+          title: finalTitle,
+          description: finalTitle,
           amount: Number(formData.amount),
           type: formData.type,
           category: formData.category,
@@ -547,7 +554,7 @@ export default function DashboardPage() {
                     Money Manager
                   </h1>
                   <span className="text-[11px] font-medium text-slate-400">
-                    Company Workspaces
+                    Company Workspace
                   </span>
                 </div>
               )}
@@ -1103,6 +1110,7 @@ export default function DashboardPage() {
                           Amount (₹)
                         </label>
                         <input
+                          ref={amountInputRef}
                           type="number"
                           required
                           min="1"
@@ -1368,7 +1376,6 @@ export default function DashboardPage() {
                    </label>
                    <textarea
                      rows={2}
-                     required
                      placeholder="e.g., Office lunch, Client invoice..."
                      className={
                        "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
@@ -1638,7 +1645,7 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {filteredTransactions.map((item) => {
+                  {filteredTransactions.map((item, idx) => {
                     const displayDate = item.date || item.createdAt;
                     const formattedDate = displayDate
                       ? new Date(displayDate).toLocaleDateString("en-IN", {
@@ -1668,7 +1675,9 @@ export default function DashboardPage() {
 
                       <div
                         key={item._id}
+                        onClick={() => setSelectedTxIndex(idx)}
                         className={
+                          (selectedTxIndex === idx ? "ring-2 ring-teal-500/60 " : "") +
                           "flex items-center justify-between gap-3 p-3.5 sm:p-4 border rounded-xl transition " +
                           (darkMode
                             ? "bg-slate-800/50 hover:bg-slate-800/80 border-slate-800"

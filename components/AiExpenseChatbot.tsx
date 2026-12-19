@@ -20,7 +20,7 @@ export default function AiExpenseChatbot({
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-    const [messages, setMessages] = useState<ChatMessage[]>([
+  const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
       sender: "ai",
@@ -28,12 +28,32 @@ export default function AiExpenseChatbot({
     },
   ]);
 
-
   const endRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (open) {
+      setTimeout(() => inputRef.current?.focus(), 60);
+    }
   }, [messages, open]);
+
+  // Shortcut #1: Cmd+K (Mac) / Ctrl+K (Windows) -> Open AI Assistant & focus input
+  // Shortcut #2: Esc -> Close AI Assistant
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.code === "KeyK") {
+        e.preventDefault();
+        setOpen(true);
+        setTimeout(() => inputRef.current?.focus(), 60);
+      } else if (e.key === "Escape" && open) {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,18 +70,17 @@ export default function AiExpenseChatbot({
     setSending(true);
 
     try {
-          const res = await fetch("/api/ai-chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message: trimmed,
-        history: messages.slice(-8).map((m) => ({
-          role: m.sender === "user" ? "user" : "assistant",
-          content: m.text,
-        })),
-      }),
-    });
-
+      const res = await fetch("/api/ai-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: trimmed,
+          history: messages.slice(-8).map((m) => ({
+            role: m.sender === "user" ? "user" : "assistant",
+            content: m.text,
+          })),
+        }),
+      });
 
       const data = await res.json();
       if (!res.ok) {
@@ -113,14 +132,13 @@ export default function AiExpenseChatbot({
               : "bg-[#FAF9F6] border-stone-200 text-stone-800")
           }
         >
-          {/* Header */}
           <div className="px-4 py-3 bg-teal-700 text-white flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="text-base">🤖</span>
               <div>
                 <p className="text-xs font-bold leading-none">Money Manager AI</p>
                 <p className="text-[10px] text-teal-100 mt-0.5">
-                  Powered by OpenAI • Auto DB Entry
+                  Cmd/Ctrl+K to open • Esc to close
                 </p>
               </div>
             </div>
@@ -133,7 +151,6 @@ export default function AiExpenseChatbot({
             </button>
           </div>
 
-          {/* Messages */}
           <div className="p-3.5 h-72 overflow-y-auto space-y-2.5 text-xs">
             {messages.map((m) => (
               <div
@@ -169,7 +186,6 @@ export default function AiExpenseChatbot({
             <div ref={endRef} />
           </div>
 
-          {/* Input Box */}
           <form
             onSubmit={handleSend}
             className={
@@ -178,6 +194,7 @@ export default function AiExpenseChatbot({
             }
           >
             <input
+              ref={inputRef}
               type="text"
               placeholder="Type expense or ask balance..."
               value={input}
@@ -200,10 +217,10 @@ export default function AiExpenseChatbot({
         </div>
       )}
 
-      {/* Floating Toggle Button */}
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
+        title="Shortcut: Cmd+K (Mac) / Ctrl+K (Windows)"
         className="px-4 py-3 rounded-full bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold shadow-lg flex items-center gap-2 transition cursor-pointer"
       >
         <span className="text-base">🤖</span>
