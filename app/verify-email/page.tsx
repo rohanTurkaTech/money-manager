@@ -73,7 +73,7 @@ function VerifyEmailContent() {
           window.location.replace("/login");
         }, 1500);
       } else {
-        setStatus("error");
+        if (res.status !== 410) setStatus("error");
         setMessage(data.error || "Verification failed.");
       }
     } catch {

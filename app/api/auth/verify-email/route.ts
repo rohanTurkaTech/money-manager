@@ -8,13 +8,21 @@ import { sendVerificationEmail, sendMemberInviteEmail } from "@/lib/email";
 
 export async function POST(req: Request) {
   try {
-    const { token, password } = await req.json();
-    if (!token) {
+    const { token, email, password } = await req.json();
+    if (!token && !email) {
       return NextResponse.json({ error: "Verification token is missing." }, { status: 400 });
     }
 
     await connectDB();
-    const user = await User.findOne({ verificationToken: token });
+    let user = token ? await User.findOne({ verificationToken: token }) : null;
+
+    // Fallback: if user clicked an older expired link in browser, find unverified user by email
+    if (!user && email) {
+      user = await User.findOne({
+        email: String(email).toLowerCase().trim(),
+        isVerified: false,
+      });
+    }
 
     if (!user) {
       return NextResponse.json(
@@ -23,8 +31,11 @@ export async function POST(req: Request) {
       );
     }
 
+    const tokenMismatch = token && user.verificationToken !== token;
     const isExpired =
-      !user.verificationTokenExpiry || new Date() > new Date(user.verificationTokenExpiry);
+      tokenMismatch ||
+      !user.verificationTokenExpiry ||
+      new Date() > new Date(user.verificationTokenExpiry);
 
     if (isExpired) {
       const newToken = crypto.randomBytes(32).toString("hex");
