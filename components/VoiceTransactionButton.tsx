@@ -24,6 +24,7 @@ interface VoiceTransactionButtonProps {
   disabled?: boolean;
   onExtracted: (transcript: string, data: VoiceExtractedData) => void;
   onConfirmSave?: () => void;
+  onStatusChange?: (info: { text: string; error: string; phase: string; micLevel: number; onStop: () => void } | null) => void;
 }
 
 const GREETING_TEXT = "Yes sir! Bataiye main aapki kya help kar sakti hoon?";
@@ -33,6 +34,7 @@ export default function VoiceTransactionButton({
   disabled = false,
   onExtracted,
   onConfirmSave,
+  onStatusChange,
 }: VoiceTransactionButtonProps) {
   const router = useRouter();
   const [active, setActive] = useState(false);
@@ -112,6 +114,14 @@ export default function VoiceTransactionButton({
     safeCloseAudioCtx(audioCtxRef.current);
     audioCtxRef.current = null;
   }, []);
+
+  useEffect(() => {
+    if (!error && !statusBanner) {
+      onStatusChange?.(null);
+    } else {
+      onStatusChange?.({ text: statusBanner, error, phase, micLevel, onStop: stopAll });
+    }
+  }, [statusBanner, error, phase, micLevel, stopAll, onStatusChange]);
 
   useEffect(() => {
     return () => stopAll();

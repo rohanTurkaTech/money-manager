@@ -49,6 +49,13 @@ export default function DashboardPage() {
     transcript: string;
     missing: string[];
   } | null>(null);
+  const [heyMmBanner, setHeyMmBanner] = useState<{
+    text: string;
+    error: string;
+    phase: string;
+    micLevel: number;
+    onStop: () => void;
+  } | null>(null);
 
   const handleVoiceConfirmSave = () => {
     setVoiceNotice(null);
@@ -1139,6 +1146,7 @@ export default function DashboardPage() {
                         disabled={submitting}
                         onExtracted={handleVoiceExtracted}
                         onConfirmSave={handleVoiceConfirmSave}
+                        onStatusChange={setHeyMmBanner}
                       />
                       {editingId && (
                         <button
@@ -1151,6 +1159,41 @@ export default function DashboardPage() {
                       )}
                     </div>
                   </div>
+
+                  {heyMmBanner && (
+                    <div
+                      className={
+                        "mb-3 w-full p-2.5 rounded-xl border text-xs font-medium leading-relaxed break-words transition-all duration-200 space-y-1.5 " +
+                        (heyMmBanner.error
+                          ? "bg-rose-50 border-rose-200 text-rose-700"
+                          : darkMode
+                          ? "bg-slate-800/90 border-teal-700 text-teal-200"
+                          : "bg-teal-50 border-teal-200 text-teal-900")
+                      }
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="flex-1 min-w-0">
+                          {heyMmBanner.error || heyMmBanner.text}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={heyMmBanner.onStop}
+                          title="Stop Hey MM"
+                          className="shrink-0 text-[11px] font-bold opacity-70 hover:opacity-100 cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      {heyMmBanner.phase === "listening" && (
+                        <div className="w-full h-1.5 bg-teal-200/60 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-teal-600 transition-all duration-75"
+                            style={{ width: `${Math.max(8, heyMmBanner.micLevel)}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {voiceNotice && (
                     <div
