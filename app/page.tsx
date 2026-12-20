@@ -954,7 +954,7 @@ export default function DashboardPage() {
 
 
       {/* Right Main Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-hidden">
         {/* Slim Mobile Top Bar */}
         <header
           className={
@@ -1104,11 +1104,11 @@ export default function DashboardPage() {
 
 
           {/* Form + History Grid */}
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch lg:flex-1 lg:min-h-0">
             {/* Left: Add / Edit Transaction Card (Hidden for Guest) */}
             <div
               className={
-                "lg:col-span-4 border rounded-2xl p-5 sm:p-6 " +
+                "lg:col-span-4 border rounded-2xl p-4 sm:p-5 lg:overflow-y-auto " +
                 (darkMode
                   ? "bg-slate-900 border-slate-800"
                   : "bg-[#FAF9F6] border-stone-200/80")
@@ -1124,10 +1124,10 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <>
-                  <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
+                  <div className="flex items-center justify-between gap-2 mb-4">
                     <h3
                       className={
-                        "text-base font-bold pt-1 " +
+                        "text-base font-bold whitespace-nowrap " +
                         (darkMode ? "text-slate-100" : "text-stone-800")
                       }
                     >
@@ -1183,7 +1183,7 @@ export default function DashboardPage() {
                     </div>
                   )}
 
-                  <form id="tx-entry-form" onSubmit={handleSubmitTransaction} className="space-y-4">
+                  <form id="tx-entry-form" onSubmit={handleSubmitTransaction} className="space-y-2.5">
                     <div
                       className={
                         "grid grid-cols-2 gap-1.5 p-1 border rounded-xl " +
@@ -1498,7 +1498,7 @@ export default function DashboardPage() {
                      Description
                    </label>
                    <textarea
-                     rows={2}
+                     rows={1}
                      placeholder="e.g., Office lunch, Client invoice..."
                      className={
                        "w-full px-3.5 py-2.5 border rounded-xl text-sm focus:outline-none focus:border-teal-600 transition " +
@@ -1578,7 +1578,7 @@ export default function DashboardPage() {
             {/* Right: Recent Transactions History */}
             <div
               className={
-                "lg:col-span-8 border rounded-2xl p-5 sm:p-6 space-y-4 " +
+                "lg:col-span-8 border rounded-2xl p-4 sm:p-5 flex flex-col lg:h-full lg:min-h-0 space-y-3 " +
                 (darkMode
                   ? "bg-slate-900 border-slate-800"
                   : "bg-[#FAF9F6] border-stone-200/80")
@@ -1765,7 +1765,7 @@ export default function DashboardPage() {
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2.5">
+                <div className="space-y-2.5 lg:flex-1 lg:overflow-y-auto pr-1">
                   {filteredTransactions.map((item, idx) => {
                     const displayDate = item.date || item.createdAt;
                     const formattedDate = displayDate
