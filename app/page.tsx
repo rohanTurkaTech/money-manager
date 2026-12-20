@@ -1104,7 +1104,7 @@ export default function DashboardPage() {
 
 
           {/* Form + History Grid */}
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch lg:flex-1 lg:min-h-0">
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start lg:flex-1 lg:min-h-0 lg:overflow-hidden">
             {/* Left: Add / Edit Transaction Card (Hidden for Guest) */}
             <div
               className={
