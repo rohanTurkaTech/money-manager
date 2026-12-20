@@ -122,7 +122,7 @@ export default function VoiceTransactionButton({
   const formattedTime = `0:${seconds < 10 ? `0${seconds}` : seconds}`;
 
   return (
-    <div className="flex flex-col items-end gap-1.5">
+    <div className="relative inline-flex items-center">
       {status === "idle" && (
         <button
           type="button"
@@ -167,9 +167,12 @@ export default function VoiceTransactionButton({
       )}
 
       {error && (
-        <p className="text-[11px] font-medium text-rose-500 text-right max-w-[240px] leading-snug">
-          {error}
-        </p>
+        <div className="absolute right-0 top-full mt-2 z-30 w-64 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-medium shadow-md leading-snug">
+          <div className="flex items-start justify-between gap-2">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError("")} className="font-bold opacity-70 hover:opacity-100 cursor-pointer">✕</button>
+          </div>
+        </div>
       )}
     </div>
   );
