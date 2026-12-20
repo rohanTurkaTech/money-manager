@@ -459,7 +459,7 @@ export default function VoiceTransactionButton({
       {(error || statusBanner) && (
         <div
           className={
-            "absolute right-0 bottom-full mb-2 z-40 w-72 p-2.5 rounded-xl border text-xs font-medium shadow-xl leading-snug space-y-1.5 " +
+            "fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-[90vw] max-w-md p-3 rounded-2xl border text-xs font-semibold shadow-2xl leading-relaxed space-y-2 " +
             (error
               ? "bg-rose-50 border-rose-200 text-rose-700"
               : darkMode
