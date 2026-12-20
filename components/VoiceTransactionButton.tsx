@@ -466,37 +466,6 @@ export default function VoiceTransactionButton({
         </span>
       </button>
 
-      {(error || statusBanner) && (
-        <div
-          className={
-            "fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-[90vw] max-w-md p-3 rounded-2xl border text-xs font-semibold shadow-2xl leading-relaxed space-y-2 " +
-            (error
-              ? "bg-rose-50 border-rose-200 text-rose-700"
-              : darkMode
-              ? "bg-slate-800 border-teal-700 text-teal-200"
-              : "bg-teal-50 border-teal-200 text-teal-900")
-          }
-        >
-          <div className="flex items-start justify-between gap-2">
-            <span>{error || statusBanner}</span>
-            <button
-              type="button"
-              onClick={stopAll}
-              className="text-[11px] font-bold opacity-70 hover:opacity-100 cursor-pointer"
-            >
-              ✕
-            </button>
-          </div>
-          {phase === "listening" && (
-            <div className="w-full h-1.5 bg-teal-200/60 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-teal-600 transition-all duration-75"
-                style={{ width: `${Math.max(8, micLevel)}%` }}
-              />
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }
