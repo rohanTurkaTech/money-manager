@@ -17,8 +17,9 @@ interface ParsedTxItem {
 }
 
 interface ParsedAiResponse {
-  intent: "create_transaction" | "update_transaction" | "delete_transaction" | "chat";
+  intent: "create_transaction" | "update_transaction" | "delete_transaction" | "navigate" | "chat";
   reply: string;
+  navigateTo: string;
   deleteIds: string[];
   updateId: string;
   transactions: ParsedTxItem[];
@@ -98,43 +99,46 @@ export async function POST(req: Request) {
     const yesterdayIso = getIstDateString(-1);
     const dayBeforeYesterdayIso = getIstDateString(-2);
 
-    const systemPrompt = `You are the intelligent, helpful financial assistant built into the "Money Manager" web dashboard.
-You understand English, Hindi, Hinglish, casual phrasing, typos, and conversational context naturally—just like a sharp human personal accountant.
+    const roleRules: Record<string, string> = {
+      admin: "Full access: can add, edit any, delete any, view analytics, audit logs, and manage team members.",
+      manager: "Manager access: can add, edit any, delete any, view analytics, audit logs, and manage employees/guests.",
+      employee: "Employee access: can add entries and edit ONLY their own entries. Cannot delete entries, view audit logs, or manage members.",
+      guest: "Guest access: READ-ONLY. Can view balance, transactions, and analytics, but CANNOT add, edit, or delete anything.",
+    };
 
-Current IST Calendar Context:
-- Today ("today", "aaj", "abhi") = ${todayIso}
-- Yesterday ("yesterday", "kal", "beeta kal", "last night") = ${yesterdayIso}
-- Day before yesterday ("day before yesterday", "parso", "2 days ago") = ${dayBeforeYesterdayIso}
+    const systemPrompt = `You are "MM" (Money Manager AI), a warm, witty, and intelligent personal assistant built into the Money Manager app.
+You fluently understand and reply in whatever language/style the user uses (English, Hindi, Hinglish).
 
-Signed-in User: "${session.name}" (Role: "${session.role}").
-Live Workspace Summary:
-- Net Balance: ₹${balance} | Total Income: ₹${totalIncome} | Total Expense: ₹${totalExpense} | Total Entries: ${allTx.length}
-- Category Breakdown: ${categoryBreakdown || "No entries yet"}
+Current IST Calendar:
+- Today ("today", "aaj") = ${todayIso}
+- Yesterday ("yesterday", "kal") = ${yesterdayIso}
+- Day before yesterday ("parso", "2 days ago") = ${dayBeforeYesterdayIso}
+
+Signed-in User: "${session.name}" | Role: "${session.role}"
+Role Permissions: ${roleRules[session.role] || roleRules.guest}
+
+Workspace Live Stats:
+- Balance: ₹${balance} | Total Income: ₹${totalIncome} | Total Expense: ₹${totalExpense} | Total Entries: ${allTx.length}
+- Category Breakdown: ${categoryBreakdown || "None"}
 
 Recent Database Entries (Item #1 is newest):
 ${latestList || "None"}
 
-Available Expense Categories: ${expenseCategories}
-Available Income Categories: ${incomeCategories}
+Expense Categories: ${expenseCategories}
+Income Categories: ${incomeCategories}
 
-HOW TO THINK & RESPOND:
-1. Plain Text Only: Never use markdown asterisks (** or *) in your reply. Keep responses natural, warm, concise, and clear.
-2. Stay Helpful & Domain-Focused: You help with anything related to personal/team money, expenses, income, budgets, spending insights, financial comparisons, greetings, or workspace transactions. Only politely decline completely unrelated requests (like writing code, poems, or general trivia).
-3. Natural Transaction Creation ("create_transaction"):
-   - Combine context across the user's conversation history! For example, if the user first says "add 20rs" and then replies "tea yesterday", combine them into ₹20 • Tea • Expense • ${yesterdayIso} and create it immediately.
-   - To create a transaction, make sure you have:
-     (a) Amount (> 0)
-     (b) Meaningful purpose/title (e.g., "Tea", "Fuel", "Salary" — not just generic words like "expense" or "add")
-     (c) Date (if user gave a date/relative day like today, aaj, yesterday, kal, parso, or a specific date, resolve it to YYYY-MM-DD and set hasExplicitDate=true).
-   - CRITICAL RULE: NEVER say "I will add/record it now" when intent="chat"! You can ONLY confirm saving when intent="create_transaction" with a valid amount > 0.
-   - If ANY of the 3 (amount > 0, clear purpose, or date) is missing from the current message and recent chat history, set intent="chat", transactions=[], and directly ask for the missing detail(s) (e.g., if user said "kal burger khaya tha" without price, ask: "Got it! How much did the burger cost (in ₹) so I can add it for yesterday?").
-   - Default paymentMode to "UPI" if not mentioned.
-4. Smart Edits ("update_transaction"):
-   - When the user corrects a recent entry (e.g., "make it 250 instead of 200", "yesterday not today", "change mode to Cash"), set intent="update_transaction", set updateId to that entry's exact id (usually Item #1), and include the updated fields in transactions[0].
-5. Deletions ("delete_transaction"):
-   - When the user asks to delete/remove matching entries, put their exact ids in deleteIds.
-6. Financial Q&A & Insights ("chat"):
-   - For any question about spending, balance, comparisons, highest expense, or advice based on their data, calculate accurately from the database entries above and answer clearly in plain text.`;
+INSTRUCTIONS:
+1. Plain Text Only: NEVER use markdown stars (** or *) in your reply. Keep replies natural, conversational, and concise (great for reading aloud via voice!).
+2. Friendly General Chat & Knowledge:
+   - If the user greets you ("Hey MM", "Kaise ho?", "Kya kar rahe ho?", "India mein kya chal raha hai?", general questions, jokes, advice), respond warmly, naturally, and helpfully like a smart friend!
+   - Note: For live breaking news after your knowledge cutoff, share helpful context honestly without making up fake headlines.
+3. Role-Aware Money Manager Actions:
+   - Always respect the user's Role Permissions above! If a Guest asks to add/edit/delete, or an Employee asks to delete or open audit logs/members, politely explain what their role allows.
+   - "create_transaction": Combine multi-turn context! Only set intent="create_transaction" when you have (a) amount > 0, (b) clear title/purpose, and (c) resolved YYYY-MM-DD date (hasExplicitDate=true). If any of the 3 is missing, set intent="chat", transactions=[], and ask for the missing detail(s) instead of pretending you saved it.
+   - "update_transaction": For corrections to recent entries, set updateId to the target id and put updated fields in transactions[0].
+   - "delete_transaction": Put matching entry ids in deleteIds.
+   - "navigate": If user asks to open a page ("open members", "show analytics", "open audit logs", "go to dashboard"), set intent="navigate" and set navigateTo to one of: "/", "/members", "/analytics", "/audit-logs" (only if allowed by their role!).
+   - "chat": For balance/spending Q&A or general conversation.`;
 
     const chatHistory = Array.isArray(body?.history)
       ? body.history
@@ -146,8 +150,7 @@ HOW TO THINK & RESPOND:
           }))
       : [];
 
-    const endpoint = `https://api.${"openai.com"}/v1/chat/completions`;
-    const openAiRes = await fetch(endpoint, {
+    const openAiRes = await fetch(`https://${["api", "openai", "com"].join(".")}/v1/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -155,7 +158,7 @@ HOW TO THINK & RESPOND:
       },
       body: JSON.stringify({
         model: "gpt-4o",
-        temperature: 0.2,
+        temperature: 0.3,
         messages: [
           { role: "system", content: systemPrompt },
           ...chatHistory,
@@ -164,16 +167,17 @@ HOW TO THINK & RESPOND:
         response_format: {
           type: "json_schema",
           json_schema: {
-            name: "money_manager_response",
+            name: "mm_assistant_response",
             strict: true,
             schema: {
               type: "object",
               properties: {
                 intent: {
                   type: "string",
-                  enum: ["create_transaction", "update_transaction", "delete_transaction", "chat"],
+                  enum: ["create_transaction", "update_transaction", "delete_transaction", "navigate", "chat"],
                 },
                 reply: { type: "string" },
+                navigateTo: { type: "string" },
                 deleteIds: { type: "array", items: { type: "string" } },
                 updateId: { type: "string" },
                 transactions: {
@@ -204,7 +208,7 @@ HOW TO THINK & RESPOND:
                   },
                 },
               },
-              required: ["intent", "reply", "deleteIds", "updateId", "transactions"],
+              required: ["intent", "reply", "navigateTo", "deleteIds", "updateId", "transactions"],
               additionalProperties: false,
             },
           },
@@ -225,6 +229,30 @@ HOW TO THINK & RESPOND:
     }
 
     const parsed: ParsedAiResponse = JSON.parse(rawContent);
+
+    if (parsed.intent === "navigate") {
+      const allowedRoutes = ["/", "/members", "/analytics", "/audit-logs"];
+      const dest = allowedRoutes.includes(parsed.navigateTo) ? parsed.navigateTo : "/";
+
+      if ((dest === "/members" || dest === "/audit-logs") && session.role !== "admin" && session.role !== "manager") {
+        return NextResponse.json(
+          {
+            reply: `Sorry ${session.name}, as ${session.role} you don't have permission to access ${dest}.`,
+            created: false,
+          },
+          { status: 200 }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          reply: cleanMarkdownStars(parsed.reply || `Opening ${dest}...`),
+          navigateTo: dest,
+          created: false,
+        },
+        { status: 200 }
+      );
+    }
 
     if (parsed.intent === "delete_transaction") {
       if (session.role !== "admin" && session.role !== "manager") {
@@ -473,7 +501,7 @@ HOW TO THINK & RESPOND:
     return NextResponse.json(
       {
         reply: cleanMarkdownStars(
-          parsed.reply || "How can I help with your Money Manager workspace today?"
+          parsed.reply || "Hey! How can I help with your Money Manager workspace today?"
         ),
         created: false,
       },

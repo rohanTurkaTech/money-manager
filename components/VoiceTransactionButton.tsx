@@ -1,8 +1,13 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 
 export interface VoiceExtractedData {
+  confirmDecision?: "yes" | "no" | "modify" | "none";
+  action?: "fill_form" | "save_now" | "edit_existing" | "confirm_delete" | "delete_now" | "navigate" | "answer";
+  targetId?: string;
+  navigateTo?: string;
   type: "expense" | "income";
   amount: number;
   date: string;
@@ -11,167 +16,466 @@ export interface VoiceExtractedData {
   description: string;
   paymentMode: string;
   missingFields: string[];
+  spokenReply?: string;
 }
 
 interface VoiceTransactionButtonProps {
   darkMode: boolean;
   disabled?: boolean;
   onExtracted: (transcript: string, data: VoiceExtractedData) => void;
+  onConfirmSave?: () => void;
 }
+
+const GREETING_TEXT = "Yes sir! Bataiye main aapki kya help kar sakti hoon?";
 
 export default function VoiceTransactionButton({
   darkMode,
   disabled = false,
   onExtracted,
+  onConfirmSave,
 }: VoiceTransactionButtonProps) {
-  const [status, setStatus] = useState<"idle" | "recording" | "processing">("idle");
-  const [seconds, setSeconds] = useState(0);
+  const router = useRouter();
+  const [active, setActive] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "listening" | "processing" | "speaking">("idle");
+  const [statusBanner, setStatusBanner] = useState("");
+  const [micLevel, setMicLevel] = useState(0);
   const [error, setError] = useState("");
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+  const activeRef = useRef(false);
+  const stageRef = useRef<"entry" | "confirm">("entry");
+  const lastDraftRef = useRef<VoiceExtractedData | null>(null);
+  const pendingDeleteIdRef = useRef<string>("");
+  const historyRef = useRef<{ role: string; text: string }[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const greetingCacheRef = useRef<string>("");
 
   useEffect(() => {
-    if (status !== "recording") {
-      setSeconds(0);
-      return;
-    }
-    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => clearInterval(timer);
-  }, [status]);
+    activeRef.current = active;
+  }, [active]);
 
   useEffect(() => {
+    let cancelled = false;
+    fetch("/api/voice-entry", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ speakOnly: GREETING_TEXT }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled && d?.audioBase64) greetingCacheRef.current = d.audioBase64;
+      })
+      .catch(() => {});
     return () => {
-      streamRef.current?.getTracks().forEach((t) => t.stop());
+      cancelled = true;
     };
   }, []);
 
-  const startRecording = async () => {
+  const safeCloseAudioCtx = (ctx: AudioContext | null) => {
+    if (!ctx) return;
+    try {
+      if (ctx.state !== "closed") ctx.close().catch(() => {});
+    } catch {}
+  };
+
+  const stopAll = useCallback(() => {
+    setActive(false);
+    activeRef.current = false;
+    setPhase("idle");
+    setStatusBanner("");
+    setMicLevel(0);
+    stageRef.current = "entry";
+    lastDraftRef.current = null;
+    pendingDeleteIdRef.current = "";
+    historyRef.current = [];
+    try {
+      if (audioPlayerRef.current) {
+        audioPlayerRef.current.onended = null;
+        audioPlayerRef.current.onerror = null;
+        audioPlayerRef.current.pause();
+        audioPlayerRef.current.currentTime = 0;
+      }
+    } catch {}
+    try {
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        recorderRef.current.onstop = null;
+        recorderRef.current.stop();
+      }
+    } catch {}
+    recorderRef.current = null;
+    try {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    } catch {}
+    streamRef.current = null;
+    safeCloseAudioCtx(audioCtxRef.current);
+    audioCtxRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    return () => stopAll();
+  }, [stopAll]);
+
+  const playAudioAndThen = useCallback(
+    async (text: string, preloadedBase64?: string, nextAction?: () => void) => {
+      setStatusBanner(text);
+      setPhase("speaking");
+      const proceed = () => {
+        if (nextAction && activeRef.current) nextAction();
+        else if (!activeRef.current) setPhase("idle");
+      };
+
+      const isGreeting = text === GREETING_TEXT;
+      let audioSrc = preloadedBase64 || (isGreeting ? greetingCacheRef.current : "");
+      if (!audioSrc) {
+        try {
+          const res = await fetch("/api/voice-entry", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ speakOnly: text }),
+          });
+          const data = await res.json();
+          if (data?.audioBase64) {
+            audioSrc = data.audioBase64;
+            if (isGreeting) greetingCacheRef.current = data.audioBase64;
+          }
+        } catch {}
+      }
+
+      if (!activeRef.current) return;
+
+      if (audioSrc) {
+        const audio = audioPlayerRef.current || new Audio();
+        audioPlayerRef.current = audio;
+        audio.src = audioSrc;
+        audio.volume = 1;
+        audio.onended = proceed;
+        audio.onerror = () => setTimeout(proceed, 1800);
+        try {
+          await audio.play();
+          return;
+        } catch {}
+      }
+
+      setTimeout(proceed, 2000);
+    },
+    []
+  );
+
+  const listenWithAutoStop = useCallback(async () => {
+    if (!activeRef.current) return;
     setError("");
+
+    try {
+      const stream =
+        streamRef.current && streamRef.current.active
+          ? streamRef.current
+          : await navigator.mediaDevices.getUserMedia({
+              audio: { echoCancellation: true, noiseSuppression: true },
+            });
+
+      if (!activeRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = stream;
+
+      const chunks: Blob[] = [];
+      const recorder = new MediaRecorder(stream);
+      recorderRef.current = recorder;
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const audioCtx = new AudioCtx();
+      audioCtxRef.current = audioCtx;
+      if (audioCtx.state === "suspended") await audioCtx.resume().catch(() => {});
+
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);
+
+      const timeData = new Uint8Array(analyser.fftSize);
+      let hasSpoken = false;
+      let silenceStart = Date.now();
+      const recordStart = Date.now();
+
+      const checkSilence = () => {
+        if (!activeRef.current || recorder.state !== "recording") return;
+        analyser.getByteTimeDomainData(timeData);
+
+        let sumSq = 0;
+        for (let i = 0; i < timeData.length; i++) {
+          const d = (timeData[i] - 128) / 128;
+          sumSq += d * d;
+        }
+        const rms = Math.sqrt(sumSq / timeData.length);
+        setMicLevel(Math.min(100, Math.round(rms * 500)));
+
+        if (rms > 0.012) {
+          hasSpoken = true;
+          silenceStart = Date.now();
+        }
+
+        const elapsed = Date.now() - recordStart;
+        const silentFor = Date.now() - silenceStart;
+
+        if ((hasSpoken && silentFor > 2000) || elapsed > 18000) {
+          recorder.stop();
+          return;
+        }
+        requestAnimationFrame(checkSilence);
+      };
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        setMicLevel(0);
+        safeCloseAudioCtx(audioCtx);
+        audioCtxRef.current = null;
+
+        if (!activeRef.current) return;
+
+        if (!hasSpoken) {
+          playAudioAndThen(
+            "Main aapki baat nahi samajh pa rahi hoon, kripya dobara aur spasht bataiye.",
+            undefined,
+            listenWithAutoStop
+          );
+          return;
+        }
+
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        setPhase("processing");
+        setStatusBanner("Samajh rahi hoon...");
+
+        try {
+          const audioBase64: string = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(String(reader.result || ""));
+            reader.readAsDataURL(blob);
+          });
+
+          const res = await fetch("/api/voice-entry", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              audioBase64,
+              mimeType: blob.type || "audio/webm",
+              previousDraft: lastDraftRef.current ? JSON.stringify(lastDraftRef.current) : "",
+              pendingDeleteId: pendingDeleteIdRef.current,
+              isConfirming: stageRef.current === "confirm",
+              history: historyRef.current,
+            }),
+          });
+
+          const raw = await res.text();
+          let json: any = {};
+          try {
+            json = JSON.parse(raw);
+          } catch {
+            json = { error: "Server error (" + res.status + ")" };
+          }
+
+          if (!activeRef.current) return;
+
+          if (!res.ok || !json.extracted) {
+            const retryMsg =
+              json.error ||
+              "Main aapki baat nahi samajh pa rahi hoon, kripya dobara aur spasht bataiye.";
+            playAudioAndThen(retryMsg, json.audioBase64, listenWithAutoStop);
+            return;
+          }
+
+          const spokenText = String(json.transcript || "").trim();
+          const ext: VoiceExtractedData = json.extracted;
+          const replyVoice = ext.spokenReply || "Done!";
+
+          historyRef.current = [
+            ...historyRef.current.slice(-4),
+            { role: "User", text: spokenText },
+            { role: "Assistant", text: replyVoice },
+          ];
+
+          if (json.dbChanged) {
+            onConfirmSave?.();
+          }
+
+          if (
+            stageRef.current === "confirm" &&
+            (ext.confirmDecision === "yes" || ext.action === "save_now" || ext.action === "delete_now")
+          ) {
+            lastDraftRef.current = null;
+            pendingDeleteIdRef.current = "";
+            stageRef.current = "entry";
+            playAudioAndThen(replyVoice, json.audioBase64, stopAll);
+            return;
+          }
+
+          if (stageRef.current === "confirm" && ext.confirmDecision === "no") {
+            lastDraftRef.current = null;
+            pendingDeleteIdRef.current = "";
+            stageRef.current = "entry";
+            playAudioAndThen(replyVoice, json.audioBase64, listenWithAutoStop);
+            return;
+          }
+
+          if (ext.action === "confirm_delete" && ext.targetId) {
+            pendingDeleteIdRef.current = ext.targetId;
+            stageRef.current = "confirm";
+            playAudioAndThen(replyVoice, json.audioBase64, listenWithAutoStop);
+            return;
+          }
+
+          if (ext.action === "edit_existing") {
+            stageRef.current = "entry";
+            playAudioAndThen(replyVoice, json.audioBase64, listenWithAutoStop);
+            return;
+          }
+
+          if (ext.action === "navigate" && ext.navigateTo) {
+            playAudioAndThen(replyVoice, json.audioBase64, () => {
+              stopAll();
+              router.push(ext.navigateTo!);
+            });
+            return;
+          }
+
+          if (ext.action === "answer") {
+            stageRef.current = "entry";
+            playAudioAndThen(replyVoice, json.audioBase64, listenWithAutoStop);
+            return;
+          }
+
+          lastDraftRef.current = ext;
+          onExtracted(spokenText, ext);
+
+          if (ext.missingFields && ext.missingFields.length > 0) {
+            stageRef.current = "entry";
+            playAudioAndThen(replyVoice, json.audioBase64, listenWithAutoStop);
+          } else {
+            stageRef.current = "confirm";
+            playAudioAndThen(replyVoice, json.audioBase64, listenWithAutoStop);
+          }
+        } catch {
+          setError("Network error while processing voice.");
+          stopAll();
+        }
+      };
+
+      setPhase("listening");
+      setStatusBanner("Sun rahi hoon... Boliye");
+      recorder.start();
+      requestAnimationFrame(checkSilence);
+    } catch {
+      setError("Microphone permission denied! Allow Microphone in browser settings.");
+      stopAll();
+    }
+  }, [onExtracted, onConfirmSave, playAudioAndThen, router, stopAll]);
+
+  const handleToggleAssistant = async () => {
+    if (active) {
+      stopAll();
+      return;
+    }
+
     if (typeof window === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setError(
-        "Microphone access is blocked on insecure HTTP or unsupported in this browser. Use localhost/HTTPS or enter manually."
-      );
+      setError("Microphone requires localhost or HTTPS.");
       return;
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
       streamRef.current = stream;
-      chunksRef.current = [];
-
-      const recorder = new MediaRecorder(stream);
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
-      };
-
-      recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const audioBlob = new Blob(chunksRef.current, {
-          type: recorder.mimeType || "audio/webm",
-        });
-
-        if (audioBlob.size < 500) {
-          setError("Recording was too short. Please hold/speak clearly and try again.");
-          setStatus("idle");
-          return;
-        }
-
-        setStatus("processing");
-        try {
-          const fd = new FormData();
-          fd.append("audio", audioBlob, "voice-entry.webm");
-
-          const res = await fetch("/api/voice-entry", {
-            method: "POST",
-            body: fd,
-          });
-          const json = await res.json();
-
-          if (!res.ok) {
-            setError(json.error || "Could not process audio. Please retry.");
-          } else {
-            onExtracted(json.transcript, json.extracted);
-          }
-        } catch {
-          setError("Network error while sending audio. Please try again.");
-        } finally {
-          setStatus("idle");
-        }
-      };
-
-      recorder.start();
-      setStatus("recording");
     } catch {
-      setError(
-        "Microphone permission denied. Please allow mic access in browser settings or fill manually."
-      );
-      setStatus("idle");
+      setError("Microphone permission denied! Please allow Microphone in Chrome.");
+      return;
     }
-  };
 
-  const stopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
-    }
-  };
+    try {
+      const audio = audioPlayerRef.current || new Audio();
+      audioPlayerRef.current = audio;
+      audio.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+      await audio.play().catch(() => {});
+    } catch {}
 
-  const formattedTime = `0:${seconds < 10 ? `0${seconds}` : seconds}`;
+    setError("");
+    setActive(true);
+    activeRef.current = true;
+    stageRef.current = "entry";
+    lastDraftRef.current = null;
+    pendingDeleteIdRef.current = "";
+    historyRef.current = [];
+    playAudioAndThen(GREETING_TEXT, greetingCacheRef.current, listenWithAutoStop);
+  };
 
   return (
     <div className="relative inline-flex items-center">
-      {status === "idle" && (
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={startRecording}
-          title="Record voice to auto-fill transaction form"
-          className={
-            "px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition cursor-pointer disabled:opacity-50 " +
-            (darkMode
-              ? "bg-slate-800 hover:bg-slate-700 text-teal-300 border-slate-700"
-              : "bg-teal-50 hover:bg-teal-100 text-teal-800 border-teal-200")
-          }
-        >
-          <span>🎙️</span>
-          <span>Voice Fill</span>
-        </button>
-      )}
-
-      {status === "recording" && (
-        <button
-          type="button"
-          onClick={stopRecording}
-          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-2 shadow-sm animate-pulse cursor-pointer"
-        >
-          <span className="w-2 h-2 rounded-full bg-white" />
-          <span>Stop ({formattedTime})</span>
-        </button>
-      )}
-
-      {status === "processing" && (
-        <span
-          className={
-            "px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-2 border " +
-            (darkMode
-              ? "bg-slate-800 text-amber-300 border-slate-700"
-              : "bg-amber-50 text-amber-800 border-amber-200")
-          }
-        >
-          <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-          <span>Processing...</span>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={handleToggleAssistant}
+        title="Production-ready Hey MM Voice Assistant"
+        className={
+          "px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition cursor-pointer disabled:opacity-50 " +
+          (active
+            ? "bg-rose-600 hover:bg-rose-700 text-white border-rose-600 shadow-sm"
+            : darkMode
+            ? "bg-slate-800 hover:bg-slate-700 text-teal-300 border-slate-700"
+            : "bg-teal-50 hover:bg-teal-100 text-teal-800 border-teal-200")
+        }
+      >
+        <span className={phase === "listening" ? "animate-ping" : ""}>
+          {active ? (phase === "processing" ? "⏳" : phase === "speaking" ? "🔊" : "🔴") : "🎙️"}
         </span>
-      )}
+        <span>
+          {!active
+            ? "Hey MM"
+            : phase === "listening"
+            ? "Listening..."
+            : phase === "processing"
+            ? "Thinking..."
+            : phase === "speaking"
+            ? "Speaking..."
+            : "Stop"}
+        </span>
+      </button>
 
-      {error && (
-        <div className="absolute right-0 top-full mt-2 z-30 w-64 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-medium shadow-md leading-snug">
+      {(error || statusBanner) && (
+        <div
+          className={
+            "absolute right-0 top-full mt-2 z-30 w-72 p-3 rounded-xl border text-xs font-medium shadow-lg leading-relaxed space-y-2 " +
+            (error
+              ? "bg-rose-50 border-rose-200 text-rose-700"
+              : darkMode
+              ? "bg-slate-800 border-teal-700 text-teal-200"
+              : "bg-teal-50 border-teal-200 text-teal-900")
+          }
+        >
           <div className="flex items-start justify-between gap-2">
-            <span>{error}</span>
-            <button type="button" onClick={() => setError("")} className="font-bold opacity-70 hover:opacity-100 cursor-pointer">✕</button>
+            <span>{error || statusBanner}</span>
+            <button
+              type="button"
+              onClick={stopAll}
+              className="text-[11px] font-bold opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              ✕
+            </button>
           </div>
+          {phase === "listening" && (
+            <div className="w-full h-1.5 bg-teal-200/60 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-teal-600 transition-all duration-75"
+                style={{ width: `${Math.max(8, micLevel)}%` }}
+              />
+            </div>
+          )}
         </div>
       )}
     </div>

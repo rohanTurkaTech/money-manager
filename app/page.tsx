@@ -50,6 +50,12 @@ export default function DashboardPage() {
     missing: string[];
   } | null>(null);
 
+  const handleVoiceConfirmSave = () => {
+    setVoiceNotice(null);
+    resetForm();
+    fetchTransactions();
+  };
+
   const handleVoiceExtracted = (transcript: string, data: VoiceExtractedData) => {
     const validType = data.type === "income" ? "income" : "expense";
     const availableCats = Object.keys(categoryTree[validType] || {});
@@ -65,23 +71,28 @@ export default function DashboardPage() {
 
     if (matchedSub) setShowSubLevel(true);
 
-    const rawMode = (data.paymentMode || "UPI").trim();
-    const matchedMode = STANDARD_PAYMENT_MODES.find(
-      (m) => m.toLowerCase() === rawMode.toLowerCase()
-    );
-    if (matchedMode) {
-      setSelectedModeOption(matchedMode);
+    const rawMode = (data.paymentMode || "").trim();
+    if (!rawMode) {
+      setSelectedModeOption("UPI");
       setCustomPaymentMode("");
     } else {
-      setSelectedModeOption("Other");
-      setCustomPaymentMode(rawMode);
+      const matchedMode = STANDARD_PAYMENT_MODES.find(
+        (m) => m.toLowerCase() === rawMode.toLowerCase()
+      );
+      if (matchedMode) {
+        setSelectedModeOption(matchedMode);
+        setCustomPaymentMode("");
+      } else {
+        setSelectedModeOption("Other");
+        setCustomPaymentMode(rawMode);
+      }
     }
 
     setFormData((prev) => ({
       ...prev,
       type: validType,
       amount: data.amount && data.amount > 0 ? String(data.amount) : "",
-      date: data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date) ? data.date : prev.date,
+      date: data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date) ? data.date : "",
       category: matchedCat,
       subCategory: matchedSub,
       subSubCategory: "",
@@ -1127,6 +1138,7 @@ export default function DashboardPage() {
                         darkMode={darkMode}
                         disabled={submitting}
                         onExtracted={handleVoiceExtracted}
+                        onConfirmSave={handleVoiceConfirmSave}
                       />
                       {editingId && (
                         <button
@@ -1171,7 +1183,7 @@ export default function DashboardPage() {
                     </div>
                   )}
 
-                  <form onSubmit={handleSubmitTransaction} className="space-y-4">
+                  <form id="tx-entry-form" onSubmit={handleSubmitTransaction} className="space-y-4">
                     <div
                       className={
                         "grid grid-cols-2 gap-1.5 p-1 border rounded-xl " +
