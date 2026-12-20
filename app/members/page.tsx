@@ -227,7 +227,7 @@ export default function MembersPage() {
       ) {
         e.preventDefault();
         const activeMember = members[selectedIndex];
-        if (!activeMember) return;
+        if (!activeMember || activeMember.role === "admin") return;
         const currIdx = ALL_ROLES.indexOf(activeMember.role);
         const nextIdx =
           e.key === "ArrowRight"
@@ -462,7 +462,7 @@ export default function MembersPage() {
                 </div>
 
                 <div className="flex items-center gap-2.5">
-                  {currentRole === "admin" ? (
+                  {currentRole === "admin" && m.role !== "admin" ? (
                     <div className="relative">
                       <select
                         value={m.role}
