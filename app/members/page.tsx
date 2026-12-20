@@ -441,19 +441,7 @@ export default function MembersPage() {
                           <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-800">
                             Pending Setup
                           </span>
-                          {m.inviteLink && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                navigator.clipboard.writeText(m.inviteLink!);
-                                showToast("Invite link copied!");
-                              }}
-                              className="px-2 py-0.5 text-[10px] font-bold rounded bg-teal-100 hover:bg-teal-200 text-teal-800 cursor-pointer"
-                            >
-                              📋 Copy Link
-                            </button>
-                          )}
+                          
                         </>
                       )}
                     </div>
