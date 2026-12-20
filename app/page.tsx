@@ -1,6 +1,7 @@
 "use client";
 import SidebarPieChart from "@/components/SidebarPieChart";
 import AiExpenseChatbot from "@/components/AiExpenseChatbot";
+import VoiceTransactionButton, { VoiceExtractedData } from "@/components/VoiceTransactionButton";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -44,6 +45,54 @@ export default function DashboardPage() {
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
   const [selectedTxIndex, setSelectedTxIndex] = useState<number>(-1);
+  const [voiceNotice, setVoiceNotice] = useState<{
+    transcript: string;
+    missing: string[];
+  } | null>(null);
+
+  const handleVoiceExtracted = (transcript: string, data: VoiceExtractedData) => {
+    const validType = data.type === "income" ? "income" : "expense";
+    const availableCats = Object.keys(categoryTree[validType] || {});
+    const matchedCat =
+      availableCats.find((c) => c.toLowerCase() === (data.category || "").toLowerCase()) ||
+      data.category ||
+      "";
+    const availableSubs = matchedCat ? Object.keys(categoryTree[validType]?.[matchedCat] || {}) : [];
+    const matchedSub =
+      availableSubs.find((s) => s.toLowerCase() === (data.subCategory || "").toLowerCase()) ||
+      data.subCategory ||
+      "";
+
+    if (matchedSub) setShowSubLevel(true);
+
+    const rawMode = (data.paymentMode || "UPI").trim();
+    const matchedMode = STANDARD_PAYMENT_MODES.find(
+      (m) => m.toLowerCase() === rawMode.toLowerCase()
+    );
+    if (matchedMode) {
+      setSelectedModeOption(matchedMode);
+      setCustomPaymentMode("");
+    } else {
+      setSelectedModeOption("Other");
+      setCustomPaymentMode(rawMode);
+    }
+
+    setFormData((prev) => ({
+      ...prev,
+      type: validType,
+      amount: data.amount && data.amount > 0 ? String(data.amount) : "",
+      date: data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date) ? data.date : prev.date,
+      category: matchedCat,
+      subCategory: matchedSub,
+      subSubCategory: "",
+      title: data.description || "",
+    }));
+
+    setVoiceNotice({
+      transcript,
+      missing: Array.isArray(data.missingFields) ? data.missingFields : [],
+    });
+  };
   const todayStr = new Date().toISOString().split("T")[0];
 
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -1064,25 +1113,63 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
                     <h3
                       className={
-                        "text-base font-bold " +
+                        "text-base font-bold pt-1 " +
                         (darkMode ? "text-slate-100" : "text-stone-800")
                       }
                     >
                       {editingId ? "Edit Transaction" : "Add New Transaction"}
                     </h3>
-                    {editingId && (
-                      <button
-                        type="button"
-                        onClick={() => resetForm()}
-                        className="text-xs font-semibold text-rose-500 hover:underline cursor-pointer"
-                      >
-                        Cancel Edit
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2">
+                      <VoiceTransactionButton
+                        darkMode={darkMode}
+                        disabled={submitting}
+                        onExtracted={handleVoiceExtracted}
+                      />
+                      {editingId && (
+                        <button
+                          type="button"
+                          onClick={() => resetForm()}
+                          className="text-xs font-semibold text-rose-500 hover:underline cursor-pointer"
+                        >
+                          Cancel Edit
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {voiceNotice && (
+                    <div
+                      className={
+                        "mb-4 p-3 rounded-xl border text-xs space-y-1 " +
+                        (voiceNotice.missing.length > 0
+                          ? "bg-amber-50 border-amber-200 text-amber-900"
+                          : darkMode
+                          ? "bg-teal-950/50 border-teal-800 text-teal-200"
+                          : "bg-teal-50 border-teal-200 text-teal-900")
+                      }
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="font-semibold">
+                          🎙️ Heard: &ldquo;{voiceNotice.transcript}&rdquo;
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setVoiceNotice(null)}
+                          className="text-[11px] font-bold opacity-70 hover:opacity-100 cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      <p className="text-[11px] opacity-90">
+                        {voiceNotice.missing.length > 0
+                          ? `⚠️ Missing/unclear: ${voiceNotice.missing.join(", ")}. Please fill or edit below before saving.`
+                          : "Form auto-filled! Please review the details below and click Add Transaction to save."}
+                      </p>
+                    </div>
+                  )}
 
                   <form onSubmit={handleSubmitTransaction} className="space-y-4">
                     <div
