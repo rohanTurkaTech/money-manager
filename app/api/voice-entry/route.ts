@@ -5,12 +5,15 @@ import AuditLog from "@/models/AuditLog";
 import { getAuthSession } from "@/lib/auth";
 import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
 
-function getIstDateString(offsetDays = 0): string {
+function getIstDateInfo(offsetDays = 0): { iso: string; weekday: string } {
   const now = new Date();
   const istTime = new Date(
     now.getTime() + 5.5 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000
   );
-  return istTime.toISOString().split("T")[0];
+  const iso = istTime.toISOString().split("T")[0];
+  const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const weekday = weekdays[istTime.getUTCDay()];
+  return { iso, weekday };
 }
 
 async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise<string> {
@@ -82,7 +85,7 @@ export async function POST(req: Request) {
     whisperForm.append("language", "en");
     whisperForm.append(
       "prompt",
-      "Haan, yes tum add kar do, delete kar do, edit kar do, nahi, burger, noodles, chai, lunch, marketing, rupaye, expense, income, aaj, kal, parso, UPI, cash, card."
+      "Haan, yes tum add kar do, delete kar do, edit kar do, nahi, burger, noodles, chai, lunch, marketing, rupaye, expense, income, aaj, kal, parso, aane wala kal, aane wala parso, 10 din pehle, UPI, cash, card."
     );
 
     const whisperRes = await fetch(`https://${host}/v1/audio/transcriptions`, {
@@ -109,19 +112,33 @@ export async function POST(req: Request) {
       userId: { $in: [session.workspaceId, session.userId] },
     }).sort({ createdAt: -1, date: -1 });
 
-    const todayIso = getIstDateString(0);
-    const yesterdayIso = getIstDateString(-1);
-    const dayBeforeYesterdayIso = getIstDateString(-2);
+    const today = getIstDateInfo(0);
+    const yesterday = getIstDateInfo(-1);
+    const dayBeforeYesterday = getIstDateInfo(-2);
+    const tomorrow = getIstDateInfo(1);
+    const dayAfterTomorrow = getIstDateInfo(2);
+    const currentMonthPrefix = today.iso.slice(0, 7);
 
-    const totalIncome = allTx.filter((t) => t.type === "income").reduce((s, t) => s + Number(t.amount || 0), 0);
-    const totalExpense = allTx.filter((t) => t.type === "expense").reduce((s, t) => s + Number(t.amount || 0), 0);
+    const sumBy = (fn: (t: (typeof allTx)[number]) => boolean) =>
+      allTx.filter(fn).reduce((s, t) => s + Number(t.amount || 0), 0);
+
+    const txDateStr = (t: (typeof allTx)[number]) => new Date(t.date).toISOString().split("T")[0];
+
+    const totalIncome = sumBy((t) => t.type === "income");
+    const totalExpense = sumBy((t) => t.type === "expense");
     const balance = totalIncome - totalExpense;
+    const todayExpense = sumBy((t) => t.type === "expense" && txDateStr(t) === today.iso);
+    const todayIncome = sumBy((t) => t.type === "income" && txDateStr(t) === today.iso);
+    const yesterdayExpense = sumBy((t) => t.type === "expense" && txDateStr(t) === yesterday.iso);
+    const yesterdayIncome = sumBy((t) => t.type === "income" && txDateStr(t) === yesterday.iso);
+    const monthExpense = sumBy((t) => t.type === "expense" && txDateStr(t).startsWith(currentMonthPrefix));
+    const monthIncome = sumBy((t) => t.type === "income" && txDateStr(t).startsWith(currentMonthPrefix));
 
     const recentSummary = allTx
-      .slice(0, 40)
+      .slice(0, 45)
       .map(
         (t, idx) =>
-          `${idx + 1}. id="${t._id}" | ${t.type} | "${t.title}" | ₹${t.amount} | cat="${t.category}" | mode="${t.paymentMode}" | date="${new Date(t.date).toISOString().split("T")[0]}" | by="${t.createdByName || "Unknown"}" (ownerId="${t.createdById || ""}")`
+          `${idx + 1}. id="${t._id}" | ${t.type} | "${t.title}" | ₹${t.amount} | cat="${t.category}" | sub="${t.subCategory || ""}" | mode="${t.paymentMode}" | date="${txDateStr(t)}" | by="${t.createdByName || "Unknown"}" (ownerId="${t.createdById || ""}")`
       )
       .join("\n");
 
@@ -132,52 +149,58 @@ export async function POST(req: Request) {
       ? history.map((h: { role: string; text: string }) => `${h.role}: ${h.text}`).join("\n")
       : "None";
 
-    const prompt = `You are "MM", an intelligent, polite female personal financial voice assistant ("karti hoon / sakti hoon") for Money Manager.
+    const prompt = `You are "MM", a sharp, polite FEMALE personal financial voice assistant for Money Manager.
+CRITICAL GRAMMAR RULE: You are strictly FEMALE. In Hindi/Hinglish, ALWAYS use feminine verb endings ("samajh sakti hoon", "kar rahi hoon", "bata sakti hoon", "karti hoon", "dekh rahi hoon"). NEVER use masculine endings like "sakta", "karta", or "raha".
+Always write "spokenReply" in clean Roman Hinglish (if user spoke Hinglish/Hindi) or clean English (if user spoke English). Never use Urdu or Devanagari script.
+
 Current User: "${session.name}" | User ID: "${session.userId}" | Role: "${session.role}"
-
-STRICT ROLE PERMISSIONS (ENFORCE HONESTLY):
+ROLE PERMISSIONS (ENFORCE STRICTLY):
 - "admin" & "manager": Full access to add, edit any entry, delete any entry, view analytics, audit logs, and members.
-- "employee": Can ONLY add entries and edit entries where ownerId=="${session.userId}" or by=="${session.name}". CANNOT delete ANY transaction (even their own!) and CANNOT open /audit-logs or /members. If an Employee asks to delete, set action="answer" and politely say: "Sorry sir, aap Employee role mein hain aur Employees ko transactions delete karne ki permission nahi hai. Sirf Admin ya Manager hi delete kar sakte hain."
-- "guest": READ-ONLY. CANNOT add, edit, or delete anything. Politely refuse any write/delete request.
+- "employee": Can ONLY add entries and edit entries where ownerId=="${session.userId}" or by=="${session.name}". CANNOT delete ANY transaction and CANNOT open /audit-logs or /members. If Employee asks to delete, set action="answer" and say: "Sorry sir, aap Employee role mein hain aur Employees ko transactions delete karne ki permission nahi hai. Sirf Admin ya Manager hi delete kar sakte hain."
+- "guest": READ-ONLY. Cannot add, edit, or delete anything.
 
-IST Calendar:
-- Today ("aaj", "today") = ${todayIso}
-- Yesterday ("kal", "yesterday") = ${yesterdayIso}
-- Day before yesterday ("parso") = ${dayBeforeYesterdayIso}
+EXACT IST CALENDAR REFERENCE (Compute ANY past or future relative date accurately!):
+- Today ("aaj", "today") = ${today.iso} (${today.weekday})
+- Yesterday ("beeta kal", "kal", "yesterday") = ${yesterday.iso} (${yesterday.weekday})
+- Day before yesterday ("beeta parso", "parso", "2 din pehle") = ${dayBeforeYesterday.iso} (${dayBeforeYesterday.weekday})
+- Tomorrow ("aane wala kal", "tomorrow") = ${tomorrow.iso} (${tomorrow.weekday})
+- Day after tomorrow ("aane wala parso", "2 din baad") = ${dayAfterTomorrow.iso} (${dayAfterTomorrow.weekday})
+- Relative offsets: "aaj se 10 din pehle" -> subtract 10 days from ${today.iso}; "10 din baad" -> add 10 days to ${today.iso}.
 
-Workspace Live Stats:
-- Net Balance: ₹${balance} | Total Income: ₹${totalIncome} | Total Expense: ₹${totalExpense}
-Recent Entries (Item #1 is newest):
+PRE-COMPUTED EXACT WORKSPACE TOTALS (Use these exact numbers for Q&A):
+- Net Balance: ₹${balance} | Overall Income: ₹${totalIncome} | Overall Expense: ₹${totalExpense}
+- Today (${today.iso}): Expense = ₹${todayExpense} | Income = ₹${todayIncome}
+- Yesterday (${yesterday.iso}): Expense = ₹${yesterdayExpense} | Income = ₹${yesterdayIncome}
+- This Month (${currentMonthPrefix}): Expense = ₹${monthExpense} | Income = ₹${monthIncome}
+
+Recent Database Entries (Item #1 is newest):
 ${recentSummary || "None"}
 
 Valid Expense Categories: ${expenseTree}
 Valid Income Categories: ${incomeTree}
 
-Conversation Context:
+Conversation History:
 ${historyText}
 Current Unsaved Form Draft: ${previousDraft || "None"}
 Pending Delete Target ID: ${pendingDeleteId || "None"}
 CONFIRMATION STAGE ACTIVE: ${isConfirming}
 Latest User Speech: "${transcript}"
 
-INSTRUCTIONS:
-1. Language Mirroring: Always write "spokenReply" in clean Roman Hinglish (if user spoke Hinglish/Hindi) or clean English (if user spoke English). Never use Urdu or Devanagari script.
-2. When CONFIRMATION STAGE ACTIVE is true:
+DECISION RULES:
+1. When CONFIRMATION STAGE ACTIVE is true:
    - If Pending Delete Target ID is present:
-     * If user agrees ("haan", "yes", "delete kar do", "kar do", "confirm") -> set confirmDecision="yes", action="delete_now", targetId="${pendingDeleteId}", and set spokenReply="Ji sir! Transaction delete kar diya hai."
-     * If user refuses ("no", "nahi", "cancel") -> set confirmDecision="no", action="answer", spokenReply="Thik hai sir, delete cancel kar diya hai."
+     * User agrees ("haan", "yes", "delete kar do", "kar do") -> confirmDecision="yes", action="delete_now", targetId="${pendingDeleteId}", spokenReply="Ji sir! Transaction delete kar di hai."
+     * User refuses ("no", "nahi", "cancel") -> confirmDecision="no", action="answer", spokenReply="Thik hai sir, delete cancel kar diya hai."
    - If Current Unsaved Form Draft is present:
-     * If user agrees ("haan", "yes", "add kar do", "save", "bilkul", "kar do", "theek hai") -> set confirmDecision="yes", action="save_now", copy all fields from Current Unsaved Form Draft, and set spokenReply="Ji sir! [amount] rupaye [description] add kar diya hai. Dhanyavaad!"
-     * If user refuses ("no", "nahi", "cancel") -> set confirmDecision="no", action="answer", spokenReply="Thik hai sir, cancel kar diya hai."
-     * If user modifies something ("nahi burger nahi noodles ke") -> set confirmDecision="modify", action="fill_form", merge with Current Unsaved Form Draft, and ask confirmation again.
-3. When CONFIRMATION STAGE ACTIVE is false (set confirmDecision="none"):
-   - "confirm_delete": User wants to delete an entry. First check Role! If role is "employee" or "guest", set action="answer" and politely explain they do NOT have delete permission! If role is "admin" or "manager", find matching entry id in Recent Entries, set action="confirm_delete", targetId, and ask: "Kya aap sach mein [amount] rupaye wali [title] entry delete karna chahte hain? Haan ya Nahi bolein."
-   - "edit_existing": User wants to edit an ALREADY SAVED entry. Check Role & Ownership! If employee tries to edit someone else's entry, refuse politely. Otherwise set action="edit_existing", targetId, updated fields, and confirm update.
-   - "fill_form": User wants to add a new entry (or is pointing out they did not give a date/mode).
-     * NEVER default or guess date or paymentMode! If date is not explicitly given yet, set date="" and add "date" to missingFields. If paymentMode is not explicitly given yet, set paymentMode="" and add "paymentMode" to missingFields. If amount <= 0, set amount=0 and add "amount" to missingFields. If description is unclear, set description="" and add "description" to missingFields.
-     * ONLY when missingFields is completely empty (all 4: amount, description, date, paymentMode are explicitly provided): ask final confirmation ("Thik hai sir, maine [amount] rupaye [description] ([paymentMode], [date]) form mein bhar diya hai. Kya main ise save kar doon? Haan ya Nahi bolein.").
-   - "navigate": User wants to open a page ("/", "/members", "/analytics", "/audit-logs"). Enforce role access!
-   - "answer": User asks a financial Q&A ("aaj ke expense kitne hue", "balance kya hai") or casual chat. Calculate accurately and speak the exact answer.`;
+     * User agrees ("haan", "yes", "add kar do", "save", "bilkul", "kar do", "theek hai") -> confirmDecision="yes", action="save_now", copy all fields from Current Unsaved Form Draft, spokenReply="Ji sir! [amount] rupaye [description] add kar diya hai. Dhanyavaad!"
+     * User refuses ("no", "nahi", "cancel") -> confirmDecision="no", action="answer", spokenReply="Thik hai sir, cancel kar diya hai."
+     * User modifies something ("nahi burger nahi noodles ke", "UPI nahi cash se") -> confirmDecision="modify", action="fill_form", merge with Current Unsaved Form Draft, and ask confirmation again.
+2. When CONFIRMATION STAGE ACTIVE is false (confirmDecision="none"):
+   - "confirm_delete": Check Role first! If employee/guest, set action="answer" and refuse politely. If admin/manager, find matching entry id, set action="confirm_delete", targetId, and ask: "Kya aap sach mein [amount] rupaye wali [title] entry delete karna chahte hain? Haan ya Nahi bolein."
+   - "edit_existing": Edit an ALREADY SAVED entry (enforce role & ownership!).
+   - "fill_form": NEVER guess missing fields! Check ALL 5 items across user speech + Current Unsaved Form Draft: (a) amount > 0, (b) clear description, (c) explicit date resolved to YYYY-MM-DD, (d) explicit paymentMode (UPI, Cash, Card, Bank), (e) valid category. Put any missing field name in missingFields, fill partial known fields, and ask ONLY for the missing item(s) in feminine Hinglish/English! ONLY when missingFields is empty, ask final confirmation.
+   - "navigate": Open "/", "/members", "/analytics", or "/audit-logs" (enforce role access!).
+   - "answer": Answer Q&A using PRE-COMPUTED EXACT WORKSPACE TOTALS and Recent Database Entries.`;
 
     const gptRes = await fetch(`https://${host}/v1/chat/completions`, {
       method: "POST",
@@ -187,7 +210,7 @@ INSTRUCTIONS:
       },
       body: JSON.stringify({
         model: "gpt-4o",
-        temperature: 0.2,
+        temperature: 0.15,
         messages: [{ role: "user", content: prompt }],
         response_format: {
           type: "json_schema",
@@ -244,15 +267,25 @@ INSTRUCTIONS:
     const result = JSON.parse(gptData.choices[0].message.content);
     let dbChanged = false;
 
-    if (result.confirmDecision === "yes" && result.action === "save_now" && (!result.date || !result.paymentMode || result.amount <= 0 || !result.description)) {
+    if (
+      result.confirmDecision === "yes" &&
+      result.action === "save_now" &&
+      (!result.date || !result.paymentMode || result.amount <= 0 || !result.description)
+    ) {
       result.confirmDecision = "modify";
       result.action = "fill_form";
-      result.spokenReply = "Sorry sir, abhi saari details poori nahi hui hain. Kripya date aur payment mode (UPI, Cash, ya Card) bhi bataiye.";
-    } else if (result.confirmDecision === "yes" && result.action === "save_now" && result.amount > 0 && result.description) {
+      result.spokenReply =
+        "Sorry sir, abhi saari details poori nahi hui hain. Kripya date aur payment mode (UPI, Cash, ya Card) bhi bataiye.";
+    } else if (
+      result.confirmDecision === "yes" &&
+      result.action === "save_now" &&
+      result.amount > 0 &&
+      result.description
+    ) {
       if (session.role === "guest") {
         result.spokenReply = "Sorry sir, Guest role mein entry add karne ki permission nahi hai.";
       } else {
-        const cleanDate = (result.date || todayIso).trim();
+        const cleanDate = result.date.trim();
         const txDateObj = /^\d{4}-\d{2}-\d{2}$/.test(cleanDate)
           ? new Date(`${cleanDate}T12:00:00.000Z`)
           : new Date();
@@ -266,7 +299,7 @@ INSTRUCTIONS:
           category: result.category?.trim() || "General",
           subCategory: result.subCategory?.trim() || "",
           subSubCategory: "",
-          paymentMode: result.paymentMode?.trim() || "UPI",
+          paymentMode: result.paymentMode.trim(),
           date: isNaN(txDateObj.getTime()) ? new Date() : txDateObj,
           createdById: session.userId,
           createdByName: session.name,
@@ -324,7 +357,7 @@ INSTRUCTIONS:
             existing.createdById?.toString() === session.userId ||
             existing.createdByName === session.name;
           if (session.role === "employee" && !isOwner) {
-            result.spokenReply = `Sorry sir, yeh entry ${existing.createdByName || "kisi aur member"} ne add ki hai. Employee sirf apni entry hi edit kar sakta hai.`;
+            result.spokenReply = `Sorry sir, yeh entry ${existing.createdByName || "kisi aur member"} ne add ki hai. Employee sirf apni entry hi edit kar sakti hai.`;
           } else {
             const beforeSnap = `${existing.title} • ₹${existing.amount} • ${existing.category} • ${existing.paymentMode}`;
             if (result.description) {

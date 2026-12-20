@@ -421,22 +421,31 @@ export default function VoiceTransactionButton({
         type="button"
         disabled={disabled}
         onClick={handleToggleAssistant}
-        title="Production-ready Hey MM Voice Assistant"
+        title="Click to talk with Hey MM Voice Assistant"
         className={
-          "px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition cursor-pointer disabled:opacity-50 " +
+          "shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition-all duration-200 cursor-pointer disabled:opacity-50 " +
           (active
-            ? "bg-rose-600 hover:bg-rose-700 text-white border-rose-600 shadow-sm"
-            : darkMode
-            ? "bg-slate-800 hover:bg-slate-700 text-teal-300 border-slate-700"
-            : "bg-teal-50 hover:bg-teal-100 text-teal-800 border-teal-200")
+            ? "bg-gradient-to-r from-rose-600 to-pink-600 text-white ring-2 ring-rose-500/40 shadow-md shadow-rose-500/30"
+            : "bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-md shadow-teal-600/25 hover:shadow-lg hover:scale-[1.02]")
         }
       >
-        <span className={phase === "listening" ? "animate-ping" : ""}>
-          {active ? (phase === "processing" ? "⏳" : phase === "speaking" ? "🔊" : "🔴") : "🎙️"}
+        <span className="relative flex h-2.5 w-2.5">
+          <span
+            className={
+              "animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 " +
+              (active ? "bg-white" : "bg-emerald-200")
+            }
+          />
+          <span
+            className={
+              "relative inline-flex rounded-full h-2.5 w-2.5 " +
+              (active ? "bg-white" : "bg-emerald-200")
+            }
+          />
         </span>
-        <span>
+        <span className="tracking-wide">
           {!active
-            ? "Hey MM"
+            ? "🎙️ Hey MM"
             : phase === "listening"
             ? "Listening..."
             : phase === "processing"

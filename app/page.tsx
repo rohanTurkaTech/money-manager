@@ -1578,7 +1578,7 @@ export default function DashboardPage() {
             {/* Right: Recent Transactions History */}
             <div
               className={
-                "lg:col-span-8 border rounded-2xl p-4 sm:p-5 flex flex-col lg:h-full lg:min-h-0 space-y-3 " +
+                "lg:col-span-8 border rounded-2xl p-4 sm:p-5 flex flex-col lg:h-full lg:min-h-0 lg:overflow-hidden space-y-3 " +
                 (darkMode
                   ? "bg-slate-900 border-slate-800"
                   : "bg-[#FAF9F6] border-stone-200/80")
@@ -1765,7 +1765,7 @@ export default function DashboardPage() {
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2.5 lg:flex-1 lg:overflow-y-auto pr-1">
+                <div className="space-y-2.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto pr-1">
                   {filteredTransactions.map((item, idx) => {
                     const displayDate = item.date || item.createdAt;
                     const formattedDate = displayDate
