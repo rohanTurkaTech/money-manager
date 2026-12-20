@@ -62,20 +62,29 @@ export async function POST(req: Request) {
 
     await connectDB();
 
-    const recentTx = await TransactionModel.find({
+    const allTx = await TransactionModel.find({
       userId: { $in: [session.workspaceId, session.userId] },
     }).sort({ createdAt: -1, date: -1 });
 
-    const totalIncome = recentTx
+    const totalIncome = allTx
       .filter((t) => t.type === "income")
       .reduce((s, t) => s + Number(t.amount || 0), 0);
-    const totalExpense = recentTx
+    const totalExpense = allTx
       .filter((t) => t.type === "expense")
       .reduce((s, t) => s + Number(t.amount || 0), 0);
     const balance = totalIncome - totalExpense;
 
-    const latestList = recentTx
-      .slice(0, 15)
+    const categoryTotals: Record<string, number> = {};
+    for (const t of allTx) {
+      const key = `${t.type.toUpperCase()} - ${t.category || "General"}`;
+      categoryTotals[key] = (categoryTotals[key] || 0) + Number(t.amount || 0);
+    }
+    const categoryBreakdown = Object.entries(categoryTotals)
+      .map(([k, v]) => `${k}: ₹${v}`)
+      .join(" | ");
+
+    const latestList = allTx
+      .slice(0, 45)
       .map(
         (t, idx) =>
           `${idx + 1}. id="${t._id}" | title="${t.title}" | amount=${t.amount} | type=${t.type} | category="${t.category}" | subCategory="${t.subCategory || ""}" | mode="${t.paymentMode}" | date="${new Date(t.date).toISOString().split("T")[0]}" | by="${t.createdByName || "Unknown"}"`
@@ -89,61 +98,47 @@ export async function POST(req: Request) {
     const yesterdayIso = getIstDateString(-1);
     const dayBeforeYesterdayIso = getIstDateString(-2);
 
-    const systemPrompt = `You are ONLY the built-in AI assistant for the "Money Manager" web dashboard.
-Reference Calendar Dates (IST):
+    const systemPrompt = `You are the intelligent, helpful financial assistant built into the "Money Manager" web dashboard.
+You understand English, Hindi, Hinglish, casual phrasing, typos, and conversational context naturally—just like a sharp human personal accountant.
+
+Current IST Calendar Context:
 - Today ("today", "aaj", "abhi") = ${todayIso}
 - Yesterday ("yesterday", "kal", "beeta kal", "last night") = ${yesterdayIso}
-- Day before yesterday ("day before yesterday", "parso", "2 days ago", "2 din pehle") = ${dayBeforeYesterdayIso}
+- Day before yesterday ("day before yesterday", "parso", "2 days ago") = ${dayBeforeYesterdayIso}
 
-User name: "${session.name}", role: "${session.role}".
-Workspace stats: Balance = ₹${balance}, Total Income = ₹${totalIncome}, Total Expense = ₹${totalExpense}, Total Entries = ${recentTx.length}.
+Signed-in User: "${session.name}" (Role: "${session.role}").
+Live Workspace Summary:
+- Net Balance: ₹${balance} | Total Income: ₹${totalIncome} | Total Expense: ₹${totalExpense} | Total Entries: ${allTx.length}
+- Category Breakdown: ${categoryBreakdown || "No entries yet"}
 
-Most recent transactions in database (Item #1 is the NEWEST):
+Recent Database Entries (Item #1 is newest):
 ${latestList || "None"}
 
-Expense Categories: ${expenseCategories}
-Income Categories: ${incomeCategories}
+Available Expense Categories: ${expenseCategories}
+Available Income Categories: ${incomeCategories}
 
-STRICT DECISION RULES:
-
-1. PLAIN TEXT FORMATTING ONLY (NO STARS / NO MARKDOWN):
-   - NEVER use asterisks (** or *) or markdown bold/italic symbols anywhere in your reply!
-   - Write clean, plain text with simple line breaks or bullet symbols (•).
-
-2. SCOPE LOCK (NO CODING / NO OUT-OF-SCOPE):
-   - You ONLY handle Money Manager dashboard tasks (adding, editing, deleting, or summarizing workspace income/expenses/balance/categories).
-   - If the user asks ANYTHING outside Money Manager—such as writing code, essays, jokes, or general trivia—set intent="chat", deleteIds=[], updateId="", transactions=[], and reply: "I am strictly limited to the Money Manager dashboard. I can only help you add, update, delete, or analyze your workspace transactions and balance."
-
-3. NATURAL LANGUAGE & TOUGH SENTENCE UNDERSTANDING (NO UNNECESSARY QUESTIONS):
-   - Understand complex, casual, broken, or mixed English/Hindi/Hinglish sentences effortlessly (e.g., "yesterday spent 450 on fuel", "kal sham ko 200 kharch hue chai nashta pe", "received 15000 client payment day before yesterday via bank", "add 800 uber ride on 15 dec").
-   - Resolve relative dates accurately using the Reference Calendar Dates above:
-     * "yesterday" / "kal" / "last night" -> date = "${yesterdayIso}", hasExplicitDate = true
-     * "today" / "aaj" -> date = "${todayIso}", hasExplicitDate = true
-     * "day before yesterday" / "parso" / "2 days ago" -> date = "${dayBeforeYesterdayIso}", hasExplicitDate = true
-     * Any specific day/month/weekday (e.g., "15th", "last Monday", "12 Dec") -> compute exact YYYY-MM-DD relative to ${todayIso}, hasExplicitDate = true.
-   - If the user's message (or recent conversation history) ALREADY contains:
-     (a) Positive numeric Amount (e.g., 450, 1200)
-     (b) Clear Purpose/Title (e.g., "Fuel", "Chai nashta", "Client payment")
-     (c) Any Date reference (today, yesterday, kal, parso, specific date, etc.)
-     -> IMMEDIATELY set intent="create_transaction" and save it! NEVER ask confirmation or repeat questions when all 3 details are already given!
-   - ONLY ask a follow-up question (intent="chat", transactions=[]) if Amount is missing/zero, OR Purpose is completely unclear, OR no Date at all was mentioned in the message or chat history (set hasExplicitDate=false and date="" in that case).
+HOW TO THINK & RESPOND:
+1. Plain Text Only: Never use markdown asterisks (** or *) in your reply. Keep responses natural, warm, concise, and clear.
+2. Stay Helpful & Domain-Focused: You help with anything related to personal/team money, expenses, income, budgets, spending insights, financial comparisons, greetings, or workspace transactions. Only politely decline completely unrelated requests (like writing code, poems, or general trivia).
+3. Natural Transaction Creation ("create_transaction"):
+   - Combine context across the user's conversation history! For example, if the user first says "add 20rs" and then replies "tea yesterday", combine them into ₹20 • Tea • Expense • ${yesterdayIso} and create it immediately.
+   - To create a transaction, make sure you have:
+     (a) Amount (> 0)
+     (b) Meaningful purpose/title (e.g., "Tea", "Fuel", "Salary" — not just generic words like "expense" or "add")
+     (c) Date (if user gave a date/relative day like today, aaj, yesterday, kal, parso, or a specific date, resolve it to YYYY-MM-DD and set hasExplicitDate=true).
+   - CRITICAL RULE: NEVER say "I will add/record it now" when intent="chat"! You can ONLY confirm saving when intent="create_transaction" with a valid amount > 0.
+   - If ANY of the 3 (amount > 0, clear purpose, or date) is missing from the current message and recent chat history, set intent="chat", transactions=[], and directly ask for the missing detail(s) (e.g., if user said "kal burger khaya tha" without price, ask: "Got it! How much did the burger cost (in ₹) so I can add it for yesterday?").
    - Default paymentMode to "UPI" if not mentioned.
-
-4. CONTEXTUAL CORRECTIONS ("update_transaction"):
-   - If the user just added a transaction and sends a correction (e.g., "oh 250 not 200", "today nhi yesterday ko", "make it Cash instead of UPI"), set intent="update_transaction".
-   - Set "updateId" to the EXACT transaction ID from the recent chat context (usually Item #1, the newest entry created by "${session.name}").
-   - Put the updated transaction object in "transactions".
-
-5. "delete_transaction":
-   - If user asks to delete/remove transaction(s), set intent="delete_transaction", put matching IDs into "deleteIds", and leave "transactions" empty.
-
-6. "chat":
-   - For balance/spending Q&A (e.g., "today expenses", "yesterday spending", "total balance"), calculate accurately from the database list above and reply in clean plain text WITHOUT any ** stars.`;
-
+4. Smart Edits ("update_transaction"):
+   - When the user corrects a recent entry (e.g., "make it 250 instead of 200", "yesterday not today", "change mode to Cash"), set intent="update_transaction", set updateId to that entry's exact id (usually Item #1), and include the updated fields in transactions[0].
+5. Deletions ("delete_transaction"):
+   - When the user asks to delete/remove matching entries, put their exact ids in deleteIds.
+6. Financial Q&A & Insights ("chat"):
+   - For any question about spending, balance, comparisons, highest expense, or advice based on their data, calculate accurately from the database entries above and answer clearly in plain text.`;
 
     const chatHistory = Array.isArray(body?.history)
       ? body.history
-          .slice(-8)
+          .slice(-10)
           .filter((m: { role?: string; content?: string }) => m?.role && m?.content)
           .map((m: { role: string; content: string }) => ({
             role: m.role === "assistant" ? "assistant" : "user",
@@ -159,8 +154,8 @@ STRICT DECISION RULES:
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "gpt-4o-mini",
-        temperature: 0.1,
+        model: "gpt-4o",
+        temperature: 0.2,
         messages: [
           { role: "system", content: systemPrompt },
           ...chatHistory,
@@ -224,27 +219,28 @@ STRICT DECISION RULES:
     }
 
     const openAiData = await openAiRes.json();
-    const rawContent = openAiData.choices?.[0]?.message?.content || "{}";
+    const rawContent = openAiData?.choices?.[0]?.message?.content;
+    if (!rawContent) {
+      return NextResponse.json({ error: "Empty response from AI." }, { status: 502 });
+    }
+
     const parsed: ParsedAiResponse = JSON.parse(rawContent);
 
     if (parsed.intent === "delete_transaction") {
       if (session.role !== "admin" && session.role !== "manager") {
         return NextResponse.json(
           {
-            reply: `🚫 Access Denied: As an "${session.role}", you cannot delete any transactions. Only Admin and Manager can delete entries.`,
+            reply: "🚫 Access Denied: Only Admin and Manager can delete transactions.",
             created: false,
           },
           { status: 200 }
         );
       }
 
-      const ids = Array.isArray(parsed.deleteIds) ? parsed.deleteIds.filter(Boolean) : [];
+      const ids = (parsed.deleteIds || []).filter(Boolean);
       if (ids.length === 0) {
         return NextResponse.json(
-          {
-            reply: "I couldn't find a matching transaction to delete. Please specify the title or amount.",
-            created: false,
-          },
+          { reply: cleanMarkdownStars(parsed.reply || "No matching transactions found to delete."), created: false },
           { status: 200 }
         );
       }
@@ -402,7 +398,7 @@ STRICT DECISION RULES:
           {
             reply: cleanMarkdownStars(
               parsed.reply ||
-                "Please specify the amount, purpose, and date (e.g., '200 rs office lunch yesterday')."
+                "Please share the amount, what it was for, and the date (e.g., '200 rs lunch yesterday')."
             ),
             created: false,
           },
@@ -410,48 +406,7 @@ STRICT DECISION RULES:
         );
       }
 
-      const recentUserText = [
-        ...chatHistory
-          .filter((m: { role: string; content: string }) => m.role === "user")
-          .slice(-2)
-          .map((m: { role: string; content: string }) => m.content),
-        message,
-      ].join(" ");
-
-      const vagueTitle = validItems.find((t) =>
-        /^(expense|expenses|some expense|some expenses|income|transaction|entry|spent|spend|general)$/i.test(
-          t.title.trim()
-        )
-      );
-
-      const hasDateWord =
-        /\b(today|aaj|abhi|yesterday|kal|beeta kal|last night|day before yesterday|parso|days? ago|din pehle|jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|september|oct|october|nov|november|dec|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}[\/\-]\d{1,2}|\d{4}-\d{2}-\d{2}|\d{1,2}\s*(st|nd|rd|th))\b/i.test(
-          recentUserText
-        );
-
-      if (vagueTitle && !hasDateWord) {
-        return NextResponse.json(
-          {
-            reply: `Got it (₹${vagueTitle.amount}). What was this ${vagueTitle.type} for, and which date should I record it for (e.g., Today, Yesterday, or a specific date)?`,
-            created: false,
-          },
-          { status: 200 }
-        );
-      }
-
-      if (vagueTitle) {
-        return NextResponse.json(
-          {
-            reply: `What was this ₹${vagueTitle.amount} ${vagueTitle.type} for?`,
-            created: false,
-          },
-          { status: 200 }
-        );
-      }
-
-      const missingDateItem = validItems.find(
-        (t) => !hasDateWord || !t.hasExplicitDate || !t.date?.trim()
-      );
+      const missingDateItem = validItems.find((t) => !t.hasExplicitDate || !t.date?.trim());
       if (missingDateItem) {
         return NextResponse.json(
           {
@@ -495,39 +450,40 @@ STRICT DECISION RULES:
           actorRole: session.role,
         });
 
-        const savedDateStr = new Date(saved.date).toLocaleDateString("en-IN", {
+        const formattedDate = new Date(saved.date).toLocaleDateString("en-IN", {
           day: "numeric",
           month: "short",
           year: "numeric",
         });
 
         createdLines.push(
-          `• ${saved.title} — ₹${saved.amount.toLocaleString("en-IN")} (${saved.category} • ${saved.paymentMode} • ${savedDateStr})`
+          `• ${saved.type === "income" ? "Income" : "Expense"}: ${saved.title} — ₹${saved.amount.toLocaleString("en-IN")} (${saved.category} • ${saved.paymentMode} • ${formattedDate})`
         );
       }
 
       return NextResponse.json(
         {
-          reply: `✅ Added ${createdLines.length} transaction(s):\n${createdLines.join("\n")}`,
+          reply: `✅ Added to Money Manager:\n${createdLines.join("\n")}`,
           created: true,
         },
-        { status: 201 }
+        { status: 200 }
       );
     }
 
     return NextResponse.json(
       {
         reply: cleanMarkdownStars(
-          parsed.reply || "How can I help you with your Money Manager dashboard?"
+          parsed.reply || "How can I help with your Money Manager workspace today?"
         ),
         created: false,
       },
       { status: 200 }
     );
-  } catch (error: unknown) {
-    const errMsg = error instanceof Error ? error.message : "Unknown error";
-    return NextResponse.json({ error: `AI Error: ${errMsg}` }, { status: 500 });
+  } catch (error) {
+    console.error("AI CHAT ERROR:", error);
+    return NextResponse.json(
+      { error: "Failed to process AI request. Please try again." },
+      { status: 500 }
+    );
   }
 }
-
-
