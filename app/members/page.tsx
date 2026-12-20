@@ -84,6 +84,7 @@ export default function MembersPage() {
 
   const canRemoveTarget = useCallback(
     (targetRole: Role) => {
+      if (targetRole === "admin") return false;
       if (currentRole === "admin") return true;
       if (currentRole === "manager") {
         return targetRole === "employee" || targetRole === "guest";

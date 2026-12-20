@@ -19,14 +19,22 @@ export async function PATCH(
   }
 
   await connectDB();
-  const updated = await User.findOneAndUpdate(
-    { _id: id, workspaceId: session.workspaceId },
-    { role },
-    { new: true }
-  ).select("name email role");
+  const targetMember = await User.findById(id);
+  if (!targetMember) {
+    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  }
 
-  if (!updated) return NextResponse.json({ error: "Member not found" }, { status: 404 });
-  return NextResponse.json({ member: updated }, { status: 200 });
+  // Protect primary Admin / workspace owner from role downgrade
+  if (targetMember.role === "admin" && role !== "admin") {
+    return NextResponse.json(
+      { error: "Primary Admin role cannot be downgraded." },
+      { status: 403 }
+    );
+  }
+
+  targetMember.role = role;
+  await targetMember.save();
+  return NextResponse.json({ member: targetMember }, { status: 200 });
 }
 
 export async function DELETE(
@@ -47,12 +55,23 @@ export async function DELETE(
   }
 
   await connectDB();
-  const targetMember = await User.findOne({ _id: id, workspaceId: session.workspaceId });
+  const targetMember = await User.findOne({
+    _id: id,
+    $or: [{ workspaceId: session.workspaceId }, { _id: session.workspaceId }],
+  });
+
   if (!targetMember) {
     return NextResponse.json({ error: "Member not found in this workspace." }, { status: 404 });
   }
 
-  // Manager can only remove employee or guest
+  // Strictly block deleting any Admin account
+  if (targetMember.role === "admin") {
+    return NextResponse.json(
+      { error: "Admin account cannot be removed." },
+      { status: 403 }
+    );
+  }
+
   if (
     session.role === "manager" &&
     targetMember.role !== "employee" &&
