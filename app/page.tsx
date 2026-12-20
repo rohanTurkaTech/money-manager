@@ -43,7 +43,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
-  const [selectedTxIndex, setSelectedTxIndex] = useState<number>(0);
+  const [selectedTxIndex, setSelectedTxIndex] = useState<number>(-1);
   const todayStr = new Date().toISOString().split("T")[0];
 
   const [user, setUser] = useState<UserProfile | null>(null);
