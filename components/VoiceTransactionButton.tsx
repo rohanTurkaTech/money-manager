@@ -504,24 +504,7 @@ export default function VoiceTransactionButton({
 
   return (
     <div className="inline-flex items-center gap-1">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setWakeStandby((w) => !w)}
-        title={wakeStandby ? "Wake-word 'Hey MM' listening ON (click to turn off)" : "Enable hands-free 'Hey MM' wake-word"}
-        className={
-          "shrink-0 px-2 py-1 rounded-full text-[10px] font-bold border transition cursor-pointer " +
-          (wakeStandby
-            ? "bg-amber-500/15 text-amber-600 border-amber-500/40"
-            : darkMode
-            ? "bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200"
-            : "bg-stone-100 text-stone-500 border-stone-200 hover:text-stone-700")
-        }
-      >
-        {wakeStandby ? "👂 Auto" : "👂"}
-      </button>
-
-      <button
+<button
         type="button"
         disabled={disabled}
         onClick={handleToggleAssistant}
