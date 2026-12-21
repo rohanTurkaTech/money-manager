@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
+import ConfirmModal from "@/components/ConfirmModal";
 import { isValidEmail, isValidName, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
 
 type Role = "admin" | "manager" | "employee" | "guest";
@@ -44,6 +45,13 @@ export default function MembersPage() {
   const [toast, setToast] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    variant: "danger" | "primary";
+    onConfirm: () => void;
+  } | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -99,13 +107,31 @@ export default function MembersPage() {
     async (memberId: string, newRole: Role) => {
       const targetMember = members.find((item) => item._id === memberId);
       if (targetMember && targetMember.role === newRole) return;
-      const confirmed = window.confirm(
-        `Are you sure you want to change ${targetMember?.name || "this member"}'s role to ${newRole.toUpperCase()}?`
-      );
-      if (!confirmed) {
-        fetchMembers();
-        return;
-      }
+      setConfirmDialog({
+        title: "Confirm Role Change",
+        message: `Are you sure you want to change ${targetMember?.name || "this member"}'s role to ${newRole.toUpperCase()}?`,
+        confirmLabel: `Change to ${newRole.toUpperCase()}`,
+        variant: "primary",
+        onConfirm: async () => {
+          setConfirmDialog(null);
+          setError("");
+          setSuccess("");
+          const res = await fetch(`/api/members/${memberId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ role: newRole }),
+          });
+          const data = await res.json();
+          if (res.ok) {
+            showToast(`Role updated to ${newRole.toUpperCase()}`);
+            fetchMembers();
+          } else {
+            setError(data.error || "Failed to update role");
+            fetchMembers();
+          }
+        },
+      });
+      return;
       setError("");
       setSuccess("");
       const res = await fetch(`/api/members/${memberId}`, {
@@ -126,10 +152,31 @@ export default function MembersPage() {
 
   const handleRemoveMember = useCallback(
     async (member: Member) => {
-      const ok = window.confirm(
-        `Are you sure you want to remove ${member.name} (${member.role.toUpperCase()}) from this workspace?`
-      );
-      if (!ok) return;
+      setConfirmDialog({
+        title: "Remove Team Member",
+        message: `Are you sure you want to remove ${member.name} (${member.role.toUpperCase()}) from this workspace? Their access will be revoked immediately.`,
+        confirmLabel: "Yes, Remove",
+        variant: "danger",
+        onConfirm: async () => {
+          setConfirmDialog(null);
+          setDeletingId(member._id);
+          setError("");
+          setSuccess("");
+          try {
+            const res = await fetch(`/api/members/${member._id}`, { method: "DELETE" });
+            const data = await res.json();
+            if (res.ok) {
+              showToast(`${member.name} removed from workspace`);
+              fetchMembers();
+            } else {
+              setError(data.error || "Failed to remove member");
+            }
+          } finally {
+            setDeletingId(null);
+          }
+        },
+      });
+      return;
       if (deletingId) return;
       setError("");
       setSuccess("");
@@ -533,6 +580,18 @@ export default function MembersPage() {
           </div>
         </div>
       </div>
+      <ConfirmModal
+        open={Boolean(confirmDialog)}
+        title={confirmDialog?.title || ""}
+        message={confirmDialog?.message || ""}
+        confirmLabel={confirmDialog?.confirmLabel}
+        variant={confirmDialog?.variant}
+        onConfirm={() => confirmDialog?.onConfirm()}
+        onCancel={() => {
+          setConfirmDialog(null);
+          fetchMembers();
+        }}
+      />
     </div>
   );
 }

@@ -27,10 +27,10 @@ async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise
       },
       body: JSON.stringify({
         model: "gpt-4o-mini-tts",
-        voice: "coral",
+        voice: "sage",
         input: text,
         instructions:
-          "Speak as a warm, friendly, polished Indian female personal assistant. Pronounce Hindi and Hinglish words with authentic, natural Indian inflection, gentle pauses at commas, and conversational warmth—never sound robotic or flat.",
+          "Speak like a real, warm, empathetic Indian woman having a natural face-to-face conversation. Use natural Indian English and Hindi pronunciation, gentle micro-pauses, varied pitch, and human warmth—never sound like an automated assistant or text-to-speech engine.",
       }),
     });
     if (!res.ok) return "";
@@ -62,6 +62,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ audioBase64 }, { status: 200 });
     }
 
+    const transcribeOnly = Boolean(body?.transcribeOnly);
+    const preTranscribedText = String(body?.preTranscribedText || "").trim();
     const audioBase64Input = String(body?.audioBase64 || "").trim();
     const mimeType = String(body?.mimeType || "audio/webm").trim();
     const previousDraft = String(body?.previousDraft || "").trim();
@@ -69,7 +71,9 @@ export async function POST(req: Request) {
     const isConfirming = Boolean(body?.isConfirming);
     const history = Array.isArray(body?.history) ? body.history.slice(-6) : [];
 
-    if (!audioBase64Input || audioBase64Input.length < 200) {
+    let transcript = "";
+    if (audioBase64Input && audioBase64Input.length >= 200) {
+      if (!audioBase64Input || audioBase64Input.length < 200) {
       const msg = "Main aapki baat nahi samajh pa rahi hoon, kripya dobara aur spasht bataiye.";
       const audioBase64 = await generateOpenAiSpeechBase64(apiKey, msg);
       return NextResponse.json({ error: msg, audioBase64 }, { status: 400 });
@@ -101,7 +105,15 @@ export async function POST(req: Request) {
     }
 
     const whisperData = await whisperRes.json();
-    const transcript = (whisperData?.text || "").trim();
+    const latestPart = (whisperData?.text || "").trim();
+    transcript = [preTranscribedText, latestPart].filter(Boolean).join(" ").trim();
+    } else {
+      transcript = preTranscribedText;
+    }
+
+    if (transcribeOnly) {
+      return NextResponse.json({ transcript }, { status: 200 });
+    }
 
     if (!transcript || transcript.length < 2) {
       const msg = "Main aapki baat nahi samajh pa rahi hoon, kripya dobara aur spasht bataiye.";

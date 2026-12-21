@@ -54,6 +54,7 @@ export default function VoiceTransactionButton({
   const lastDraftRef = useRef<any[]>([]);
   const pendingDeleteIdRef = useRef<string>("");
   const historyRef = useRef<{ role: string; text: string }[]>([]);
+  const batchedTranscriptRef = useRef<string>("");
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -104,6 +105,7 @@ export default function VoiceTransactionButton({
     setDraftItems([]);
     pendingDeleteIdRef.current = "";
     historyRef.current = [];
+    batchedTranscriptRef.current = "";
     try {
       if (audioPlayerRef.current) {
         audioPlayerRef.current.onended = null;
@@ -244,7 +246,16 @@ export default function VoiceTransactionButton({
         const elapsed = Date.now() - recordStart;
         const silentFor = Date.now() - silenceStart;
 
-        if ((hasSpoken && silentFor > 3000) || elapsed > 25000) {
+        // If user has been speaking continuously for 20s, flush this 20s batch and keep listening seamlessly
+        if (hasSpoken && elapsed >= 20000 && silentFor <= 5000) {
+          (recorder as any)._isBatchFlush = true;
+          recorder.stop();
+          return;
+        }
+
+        // Wait a full 5 seconds of silence before ending turn so long pauses never cut the user off
+        if ((hasSpoken && silentFor > 5000) || elapsed > 60000) {
+          (recorder as any)._isBatchFlush = false;
           recorder.stop();
           return;
         }
@@ -262,7 +273,7 @@ export default function VoiceTransactionButton({
 
         if (!activeRef.current) return;
 
-        if (!hasSpoken) {
+        if (!hasSpoken && !batchedTranscriptRef.current) {
           playAudioAndThen(
             "Main aapki baat nahi samajh pa rahi hoon, kripya dobara aur spasht bataiye.",
             undefined,
@@ -271,7 +282,37 @@ export default function VoiceTransactionButton({
           return;
         }
 
+        const isBatchFlush = Boolean((recorder as any)._isBatchFlush);
         const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+
+        if (isBatchFlush) {
+          setStatusBanner("Sun rahi hoon... Aage boliye (20s batch saved)");
+          try {
+            const audioBase64: string = await new Promise((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = () => resolve(String(reader.result || ""));
+              reader.readAsDataURL(blob);
+            });
+            const bRes = await fetch("/api/voice-entry", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                audioBase64,
+                mimeType: blob.type || "audio/webm",
+                transcribeOnly: true,
+              }),
+            });
+            const bJson = await bRes.json().catch(() => ({}));
+            if (bJson?.transcript) {
+              batchedTranscriptRef.current = [batchedTranscriptRef.current, bJson.transcript]
+                .filter(Boolean)
+                .join(" ");
+            }
+          } catch {}
+          if (activeRef.current) listenWithAutoStop();
+          return;
+        }
+
         setPhase("processing");
         setStatusBanner("Samajh rahi hoon...");
 
@@ -282,11 +323,16 @@ export default function VoiceTransactionButton({
             reader.readAsDataURL(blob);
           });
 
+          const priorText = batchedTranscriptRef.current;
+          batchedTranscriptRef.current = "";
+
           const res = await fetch("/api/voice-entry", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              audioBase64,
+              audioBase64: hasSpoken ? audioBase64 : "",
+              preTranscribedText: priorText,
+              combineWithAudio: Boolean(priorText && hasSpoken),
               mimeType: blob.type || "audio/webm",
               previousDraft: lastDraftRef.current && lastDraftRef.current.length > 0 ? JSON.stringify(lastDraftRef.current) : "[]",
               pendingDeleteId: pendingDeleteIdRef.current,
