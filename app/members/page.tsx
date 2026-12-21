@@ -97,6 +97,15 @@ export default function MembersPage() {
 
   const handleRoleChange = useCallback(
     async (memberId: string, newRole: Role) => {
+      const targetMember = members.find((item) => item._id === memberId);
+      if (targetMember && targetMember.role === newRole) return;
+      const confirmed = window.confirm(
+        `Are you sure you want to change ${targetMember?.name || "this member"}'s role to ${newRole.toUpperCase()}?`
+      );
+      if (!confirmed) {
+        fetchMembers();
+        return;
+      }
       setError("");
       setSuccess("");
       const res = await fetch(`/api/members/${memberId}`, {
@@ -117,6 +126,10 @@ export default function MembersPage() {
 
   const handleRemoveMember = useCallback(
     async (member: Member) => {
+      const ok = window.confirm(
+        `Are you sure you want to remove ${member.name} (${member.role.toUpperCase()}) from this workspace?`
+      );
+      if (!ok) return;
       if (deletingId) return;
       setError("");
       setSuccess("");
@@ -222,10 +235,8 @@ export default function MembersPage() {
           setSelectedIndex((prev) => Math.max(0, prev - 1));
         }
       } else if (
-        e.code === "KeyE" &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
+        e.altKey &&
+        (e.code === "KeyR" || e.key.toLowerCase() === "r" || e.key === "®") &&
         (currentRole === "admin" || currentRole === "manager") &&
         selectedIndex >= 0
       ) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,6 +12,7 @@ import {
 
 export default function RegisterPage() {
   const router = useRouter();
+  const nameRef = useRef<HTMLInputElement | null>(null);
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -27,6 +28,18 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    nameRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && (e.code === "KeyL" || e.key.toLowerCase() === "l" || e.key === "¬")) {
+        e.preventDefault();
+        router.push("/login");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router]);
 
   const nameError = !formData.name
     ? "Full name is required"
@@ -119,6 +132,8 @@ export default function RegisterPage() {
             Full Name
           </label>
           <input
+            ref={nameRef}
+            autoFocus
             type="text"
             placeholder="Rahul"
             className={

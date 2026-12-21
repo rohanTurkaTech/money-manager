@@ -1,8 +1,8 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import {
   isValidEmail,
   checkPasswordStrength,
@@ -10,6 +10,8 @@ import {
 } from "@/lib/validators";
 
 function LoginFormContent() {
+  const router = useRouter();
+  const emailRef = useRef<HTMLInputElement | null>(null);
   const searchParams = useSearchParams();
   const justRegistered = searchParams.get("registered") === "1";
 
@@ -31,6 +33,18 @@ function LoginFormContent() {
     : !isStrongPassword(formData.password)
     ? "Password must be 6+ chars with a letter, number & special character"
     : "";
+
+  useEffect(() => {
+    emailRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && (e.code === "KeyR" || e.key.toLowerCase() === "r" || e.key === "®")) {
+        e.preventDefault();
+        router.push("/register");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router]);
 
   const isFormValid = isValidEmail(formData.email) && isStrongPassword(formData.password);
 
@@ -94,6 +108,8 @@ function LoginFormContent() {
             Email Address
           </label>
           <input
+            ref={emailRef}
+            autoFocus
             type="email"
             placeholder="rahul@gmail.com"
             className={

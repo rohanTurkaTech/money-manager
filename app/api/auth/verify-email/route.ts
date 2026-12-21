@@ -3,6 +3,7 @@ import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import AuditLog from "@/models/AuditLog";
 import { isStrongPassword } from "@/lib/validators";
 import { sendVerificationEmail, sendMemberInviteEmail } from "@/lib/email";
 
@@ -25,9 +26,22 @@ export async function POST(req: Request) {
     }
 
     if (!user) {
+      const cleanEmail = email ? String(email).toLowerCase().trim() : "";
+      const removedLog = cleanEmail
+        ? await AuditLog.findOne({
+            action: "DELETE",
+            summary: { $regex: cleanEmail, $options: "i" },
+          }).sort({ createdAt: -1 })
+        : null;
+
       return NextResponse.json(
-        { error: "Invalid or already used verification link." },
-        { status: 400 }
+        {
+          removedByAdmin: Boolean(removedLog),
+          error: removedLog
+            ? "Your invitation was removed by the workspace Admin before you completed registration. Please contact your Admin for a new invite."
+            : "Your invitation or verification link is no longer valid—it may have been removed by the Admin or already used.",
+        },
+        { status: 410 }
       );
     }
 
