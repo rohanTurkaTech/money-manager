@@ -12,27 +12,23 @@ export function proxy(request: NextRequest) {
     pathname.startsWith("/forgot-password") ||
     pathname.startsWith("/reset-password");
 
-  // If user is not logged in and tries to open protected routes -> redirect to /login
+  // Not logged in -> redirect to /login
   if (!token && !isAuthRoute) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  // If a logged-in user hits Back button or manually navigates to any auth/login/setup URL ->
-  // immediately clear their session cookie so re-login is strictly required!
-  if (token && isAuthRoute) {
+  // Only clear token if user explicitly hits Back button to /login or /register while already logged in
+  if (token && (pathname === "/login" || pathname === "/register")) {
     const res = NextResponse.next();
     res.cookies.set("token", "", {
       httpOnly: true,
       path: "/",
       maxAge: 0,
     });
-    res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     return res;
   }
 
-  const response = NextResponse.next();
-  response.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-  return response;
+  return NextResponse.next();
 }
 
 export const config = {
