@@ -16,6 +16,7 @@ export interface VoiceExtractedData {
   description: string;
   paymentMode: string;
   missingFields: string[];
+  draftItems?: any[];
   spokenReply?: string;
 }
 
@@ -25,7 +26,7 @@ interface VoiceTransactionButtonProps {
   onExtracted: (transcript: string, data: VoiceExtractedData) => void;
   onConfirmSave?: () => void;
   onStatusChange?: (
-    info: { text: string; error: string; phase: string; micLevel: number; onStop: () => void } | null
+    info: { text: string; error: string; phase: string; micLevel: number; draftItems?: any[]; onStop: () => void } | null
   ) => void;
 }
 
@@ -44,12 +45,13 @@ export default function VoiceTransactionButton({
   const [phase, setPhase] = useState<"idle" | "listening" | "processing" | "speaking">("idle");
   const [statusBanner, setStatusBanner] = useState("");
   const [micLevel, setMicLevel] = useState(0);
+  const [draftItems, setDraftItems] = useState<any[]>([]);
   const [error, setError] = useState("");
 
   const activeRef = useRef(false);
   const wakeStandbyRef = useRef(false);
   const stageRef = useRef<"entry" | "confirm">("entry");
-  const lastDraftRef = useRef<VoiceExtractedData | null>(null);
+  const lastDraftRef = useRef<any[]>([]);
   const pendingDeleteIdRef = useRef<string>("");
   const historyRef = useRef<{ role: string; text: string }[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
@@ -98,7 +100,8 @@ export default function VoiceTransactionButton({
     setStatusBanner("");
     setMicLevel(0);
     stageRef.current = "entry";
-    lastDraftRef.current = null;
+    lastDraftRef.current = [];
+    setDraftItems([]);
     pendingDeleteIdRef.current = "";
     historyRef.current = [];
     try {
@@ -128,9 +131,9 @@ export default function VoiceTransactionButton({
     if (!error && !statusBanner) {
       onStatusChange?.(null);
     } else {
-      onStatusChange?.({ text: statusBanner, error, phase, micLevel, onStop: stopAll });
+      onStatusChange?.({ text: statusBanner, error, phase, micLevel, draftItems, onStop: stopAll });
     }
-  }, [statusBanner, error, phase, micLevel, stopAll, onStatusChange]);
+  }, [statusBanner, error, phase, micLevel, draftItems, stopAll, onStatusChange]);
 
   useEffect(() => {
     return () => stopAll();
@@ -241,7 +244,7 @@ export default function VoiceTransactionButton({
         const elapsed = Date.now() - recordStart;
         const silentFor = Date.now() - silenceStart;
 
-        if ((hasSpoken && silentFor > 2000) || elapsed > 18000) {
+        if ((hasSpoken && silentFor > 3000) || elapsed > 25000) {
           recorder.stop();
           return;
         }
@@ -285,7 +288,7 @@ export default function VoiceTransactionButton({
             body: JSON.stringify({
               audioBase64,
               mimeType: blob.type || "audio/webm",
-              previousDraft: lastDraftRef.current ? JSON.stringify(lastDraftRef.current) : "",
+              previousDraft: lastDraftRef.current && lastDraftRef.current.length > 0 ? JSON.stringify(lastDraftRef.current) : "[]",
               pendingDeleteId: pendingDeleteIdRef.current,
               isConfirming: stageRef.current === "confirm",
               history: historyRef.current,
@@ -325,10 +328,11 @@ export default function VoiceTransactionButton({
           }
 
           if (
-            stageRef.current === "confirm" &&
+            json.dbChanged &&
             (ext.confirmDecision === "yes" || ext.action === "save_now" || ext.action === "delete_now")
           ) {
-            lastDraftRef.current = null;
+            lastDraftRef.current = [];
+            setDraftItems([]);
             pendingDeleteIdRef.current = "";
             stageRef.current = "entry";
             playAudioAndThen(replyVoice, json.audioBase64, stopAll);
@@ -336,7 +340,8 @@ export default function VoiceTransactionButton({
           }
 
           if (stageRef.current === "confirm" && ext.confirmDecision === "no") {
-            lastDraftRef.current = null;
+            lastDraftRef.current = [];
+            setDraftItems([]);
             pendingDeleteIdRef.current = "";
             stageRef.current = "entry";
             playAudioAndThen(replyVoice, json.audioBase64, listenWithAutoStop);
@@ -370,10 +375,23 @@ export default function VoiceTransactionButton({
             return;
           }
 
-          lastDraftRef.current = ext;
-          onExtracted(spokenText, ext);
+          const itemsList = Array.isArray(ext.draftItems) && ext.draftItems.length > 0 ? ext.draftItems : [ext];
+          lastDraftRef.current = itemsList;
+          setDraftItems(itemsList);
+          if (itemsList[0]) {
+            onExtracted(spokenText, itemsList[0]);
+          }
 
-          if (ext.missingFields && ext.missingFields.length > 0) {
+          const hasAnyMissing = itemsList.some(
+            (it: any) =>
+              !it.date ||
+              !it.paymentMode ||
+              Number(it.amount) <= 0 ||
+              !it.description ||
+              (Array.isArray(it.missingFields) && it.missingFields.length > 0)
+          );
+
+          if (hasAnyMissing) {
             stageRef.current = "entry";
             playAudioAndThen(replyVoice, json.audioBase64, listenWithAutoStop);
           } else {
@@ -424,7 +442,8 @@ export default function VoiceTransactionButton({
     setActive(true);
     activeRef.current = true;
     stageRef.current = "entry";
-    lastDraftRef.current = null;
+    lastDraftRef.current = [];
+    setDraftItems([]);
     pendingDeleteIdRef.current = "";
     historyRef.current = [];
     playAudioAndThen(GREETING_TEXT, greetingCacheRef.current, listenWithAutoStop);

@@ -54,6 +54,7 @@ export default function DashboardPage() {
     error: string;
     phase: string;
     micLevel: number;
+    draftItems?: any[];
     onStop: () => void;
   } | null>(null);
 
@@ -1208,6 +1209,38 @@ export default function DashboardPage() {
                           ✕
                         </button>
                       </div>
+                      {heyMmBanner.draftItems && heyMmBanner.draftItems.length > 0 && (
+                        <div className="space-y-1.5 pt-1 border-t border-teal-500/20">
+                          {heyMmBanner.draftItems.map((it: any, i: number) => (
+                            <div
+                              key={i}
+                              className={
+                                "px-2 py-1.5 rounded-lg text-[11px] flex flex-wrap items-center justify-between gap-1.5 border " +
+                                (darkMode
+                                  ? "bg-slate-900/80 border-slate-700 text-slate-200"
+                                  : "bg-white border-teal-200/80 text-stone-800")
+                              }
+                            >
+                              <div className="font-semibold truncate">
+                                <span className="text-teal-600 font-bold mr-1">#{i + 1}</span>
+                                <span className={it.type === "income" ? "text-teal-600" : "text-rose-600"}>
+                                  {it.type === "income" ? "+" : "-"}₹{it.amount || "?"}
+                                </span>{" "}
+                                <span>• {it.description || "Missing title"}</span>
+                              </div>
+                              <div className="flex items-center gap-1 text-[10px]">
+                                <span className="px-1.5 py-0.5 rounded bg-stone-200/70 text-stone-700 font-semibold">
+                                  {it.paymentMode || "⚠️ Mode?"}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-stone-200/70 text-stone-700 font-semibold">
+                                  {it.date || "⚠️ Date?"}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                       {heyMmBanner.phase === "listening" && (
                         <div className="w-full h-1.5 bg-teal-200/60 rounded-full overflow-hidden">
                           <div
