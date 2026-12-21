@@ -47,6 +47,7 @@ export default function MembersPage() {
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const roleSelectRefs = useRef<Record<string, HTMLSelectElement | null>>({});
   const emailInputRef = useRef<HTMLInputElement | null>(null);
   const roleSelectRef = useRef<HTMLSelectElement | null>(null);
   const submitBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -219,6 +220,25 @@ export default function MembersPage() {
           nameInputRef.current.focus();
         } else {
           setSelectedIndex((prev) => Math.max(0, prev - 1));
+        }
+      } else if (
+        e.code === "KeyE" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        (currentRole === "admin" || currentRole === "manager") &&
+        selectedIndex >= 0
+      ) {
+        const activeMember = members[selectedIndex];
+        if (!activeMember || activeMember.role === "admin") return;
+        if (currentRole === "manager" && activeMember.role === "manager") return;
+        e.preventDefault();
+        const sel = roleSelectRefs.current[activeMember._id];
+        if (sel) {
+          sel.focus();
+          try {
+            (sel as HTMLSelectElement & { showPicker?: () => void }).showPicker?.();
+          } catch {}
         }
       } else if (
         (e.key === "ArrowRight" || e.key === "ArrowLeft") &&
@@ -423,6 +443,7 @@ export default function MembersPage() {
             {members.map((m, idx) => (
               <div
                 key={m._id}
+                onMouseEnter={() => setSelectedIndex(idx)}
                 onClick={() => setSelectedIndex(idx)}
                 className={
                   "py-3.5 px-2.5 -mx-2.5 rounded-xl flex flex-wrap items-center justify-between gap-3 transition cursor-pointer " +
@@ -450,16 +471,21 @@ export default function MembersPage() {
                 </div>
 
                 <div className="flex items-center gap-2.5">
-                  {currentRole === "admin" && m.role !== "admin" ? (
+                  {((currentRole === "admin" && m.role !== "admin") ||
+                    (currentRole === "manager" && (m.role === "employee" || m.role === "guest"))) ? (
                     <div className="relative">
                       <select
+                        ref={(el) => {
+                          roleSelectRefs.current[m._id] = el;
+                        }}
+                        data-role-select="true"
+                        data-member-id={m._id}
                         value={m.role}
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => handleRoleChange(m._id, e.target.value as Role)}
-                        className="appearance-none pl-3 pr-8 py-1.5 bg-stone-100 border border-stone-200 rounded-lg text-xs font-semibold capitalize cursor-pointer focus:outline-none focus:border-teal-600"
+                        className="appearance-none pl-3 pr-8 py-1.5 bg-stone-100 border border-stone-200 rounded-lg text-xs font-semibold capitalize cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-600"
                       >
-                        <option value="admin">Admin</option>
-                        <option value="manager">Manager</option>
+                        {currentRole === "admin" && <option value="manager">Manager</option>}
                         <option value="employee">Employee</option>
                         <option value="guest">Guest</option>
                       </select>

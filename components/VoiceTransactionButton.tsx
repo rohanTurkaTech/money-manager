@@ -24,10 +24,12 @@ interface VoiceTransactionButtonProps {
   disabled?: boolean;
   onExtracted: (transcript: string, data: VoiceExtractedData) => void;
   onConfirmSave?: () => void;
-  onStatusChange?: (info: { text: string; error: string; phase: string; micLevel: number; onStop: () => void } | null) => void;
+  onStatusChange?: (
+    info: { text: string; error: string; phase: string; micLevel: number; onStop: () => void } | null
+  ) => void;
 }
 
-const GREETING_TEXT = "Yes sir! Bataiye main aapki kya help kar sakti hoon?";
+const GREETING_TEXT = "Ji sir, bataiye! Aaj main aapki kya help kar sakti hoon?";
 
 export default function VoiceTransactionButton({
   darkMode,
@@ -38,12 +40,14 @@ export default function VoiceTransactionButton({
 }: VoiceTransactionButtonProps) {
   const router = useRouter();
   const [active, setActive] = useState(false);
+  const [wakeStandby, setWakeStandby] = useState(false);
   const [phase, setPhase] = useState<"idle" | "listening" | "processing" | "speaking">("idle");
   const [statusBanner, setStatusBanner] = useState("");
   const [micLevel, setMicLevel] = useState(0);
   const [error, setError] = useState("");
 
   const activeRef = useRef(false);
+  const wakeStandbyRef = useRef(false);
   const stageRef = useRef<"entry" | "confirm">("entry");
   const lastDraftRef = useRef<VoiceExtractedData | null>(null);
   const pendingDeleteIdRef = useRef<string>("");
@@ -53,10 +57,15 @@ export default function VoiceTransactionButton({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
   const greetingCacheRef = useRef<string>("");
+  const wakeRecRef = useRef<any>(null);
 
   useEffect(() => {
     activeRef.current = active;
   }, [active]);
+
+  useEffect(() => {
+    wakeStandbyRef.current = wakeStandby;
+  }, [wakeStandby]);
 
   useEffect(() => {
     let cancelled = false;
@@ -387,12 +396,8 @@ export default function VoiceTransactionButton({
     }
   }, [onExtracted, onConfirmSave, playAudioAndThen, router, stopAll]);
 
-  const handleToggleAssistant = async () => {
-    if (active) {
-      stopAll();
-      return;
-    }
-
+  const startAssistantSession = useCallback(async () => {
+    if (disabled || activeRef.current) return;
     if (typeof window === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setError("Microphone requires localhost or HTTPS.");
       return;
@@ -423,23 +428,112 @@ export default function VoiceTransactionButton({
     pendingDeleteIdRef.current = "";
     historyRef.current = [];
     playAudioAndThen(GREETING_TEXT, greetingCacheRef.current, listenWithAutoStop);
+  }, [disabled, playAudioAndThen, listenWithAutoStop]);
+
+  const handleToggleAssistant = () => {
+    if (active) stopAll();
+    else startAssistantSession();
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const isAltV = e.altKey && (e.code === "KeyV" || e.key.toLowerCase() === "v" || e.key === "√");
+      const isCtrlShiftV = (e.ctrlKey || e.metaKey) && e.shiftKey && (e.code === "KeyV" || e.key.toLowerCase() === "v");
+      if (isAltV || isCtrlShiftV) {
+        e.preventDefault();
+        if (activeRef.current) stopAll();
+        else startAssistantSession();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [stopAll, startAssistantSession]);
+
+  useEffect(() => {
+    if (!wakeStandby || active) {
+      try {
+        wakeRecRef.current?.stop();
+      } catch {}
+      return;
+    }
+
+    const SpeechRec =
+      typeof window !== "undefined"
+        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+        : null;
+    if (!SpeechRec) return;
+
+    const rec = new SpeechRec();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = "en-IN";
+    wakeRecRef.current = rec;
+
+    rec.onresult = (event: any) => {
+      if (activeRef.current) return;
+      const last = event.results[event.results.length - 1];
+      const spoken = String(last?.[0]?.transcript || "").trim().toLowerCase();
+      if (!spoken) return;
+
+      if (spoken.includes("hey mm") || spoken.includes("hey em") || spoken.includes("hey money manager")) {
+        try {
+          rec.stop();
+        } catch {}
+        startAssistantSession();
+      }
+    };
+
+    rec.onend = () => {
+      if (wakeStandbyRef.current && !activeRef.current) {
+        try {
+          rec.start();
+        } catch {}
+      }
+    };
+
+    try {
+      rec.start();
+    } catch {}
+
+    return () => {
+      try {
+        rec.stop();
+      } catch {}
+    };
+  }, [wakeStandby, active, startAssistantSession]);
+
   return (
-    <div className="relative inline-flex items-center">
+    <div className="inline-flex items-center gap-1">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setWakeStandby((w) => !w)}
+        title={wakeStandby ? "Wake-word 'Hey MM' listening ON (click to turn off)" : "Enable hands-free 'Hey MM' wake-word"}
+        className={
+          "shrink-0 px-2 py-1 rounded-full text-[10px] font-bold border transition cursor-pointer " +
+          (wakeStandby
+            ? "bg-amber-500/15 text-amber-600 border-amber-500/40"
+            : darkMode
+            ? "bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200"
+            : "bg-stone-100 text-stone-500 border-stone-200 hover:text-stone-700")
+        }
+      >
+        {wakeStandby ? "👂 Auto" : "👂"}
+      </button>
+
       <button
         type="button"
         disabled={disabled}
         onClick={handleToggleAssistant}
-        title="Click to talk with Hey MM Voice Assistant"
+        title="Activate/Close Hey MM (Shortcut: Opt/Alt + V)"
         className={
           "shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition-all duration-200 cursor-pointer disabled:opacity-50 " +
           (active
             ? "bg-gradient-to-r from-rose-600 to-pink-600 text-white ring-2 ring-rose-500/40 shadow-md shadow-rose-500/30"
-            : "bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-md shadow-teal-600/25 hover:shadow-lg hover:scale-[1.02]")
+            : "bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-md shadow-teal-600/25 hover:shadow-lg")
         }
       >
-        <span className="relative flex h-2.5 w-2.5">
+        <span className="relative flex h-2 w-2">
           <span
             className={
               "animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 " +
@@ -448,12 +542,12 @@ export default function VoiceTransactionButton({
           />
           <span
             className={
-              "relative inline-flex rounded-full h-2.5 w-2.5 " +
+              "relative inline-flex rounded-full h-2 w-2 " +
               (active ? "bg-white" : "bg-emerald-200")
             }
           />
         </span>
-        <span className="tracking-wide">
+        <span>
           {!active
             ? "🎙️ Hey MM"
             : phase === "listening"
@@ -465,7 +559,6 @@ export default function VoiceTransactionButton({
             : "Stop"}
         </span>
       </button>
-
     </div>
   );
 }

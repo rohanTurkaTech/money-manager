@@ -394,8 +394,29 @@ export default function DashboardPage() {
     }
   };
 
+  const canUserEditTx = (item: Transaction) => {
+    if (!canAddOrEdit) return false;
+    if (userRole === "admin" || userRole === "manager") return true;
+    const currentUserId = user?._id || user?.id;
+    return (
+      userRole === "employee" &&
+      Boolean(
+        (item.createdById && currentUserId && item.createdById === currentUserId) ||
+          (!item.createdById && item.createdByName === user?.name)
+      )
+    );
+  };
+
   const handleEditClick = (item: Transaction) => {
-    if (!canAddOrEdit) return;
+    if (!canUserEditTx(item)) return;
+    const currentUserId = user?._id || user?.id;
+    const canEditThisItem =
+      userRole === "admin" ||
+      userRole === "manager" ||
+      (userRole === "employee" &&
+        ((item.createdById && currentUserId && item.createdById === currentUserId) ||
+          (!item.createdById && item.createdByName === user?.name)));
+    if (!canEditThisItem) return;
     const itemDate = item.date || item.createdAt || todayStr;
     const existingMode = item.paymentMode || "UPI";
     const isStandard = (STANDARD_PAYMENT_MODES as readonly string[]).includes(existingMode);
@@ -418,7 +439,10 @@ export default function DashboardPage() {
       subSubCategory: item.subSubCategory || "",
       date: new Date(itemDate).toISOString().split("T")[0],
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setTimeout(() => {
+      amountInputRef.current?.focus();
+      amountInputRef.current?.select();
+    }, 60);
   };
 
   const handleDelete = async (id: string) => {
@@ -1839,6 +1863,7 @@ export default function DashboardPage() {
 
                       <div
                         key={item._id}
+                        onMouseEnter={() => setSelectedTxIndex(idx)}
                         onClick={() => setSelectedTxIndex(idx)}
                         className={
                           (selectedTxIndex === idx ? "ring-2 ring-teal-500/60 " : "") +

@@ -26,9 +26,11 @@ async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "tts-1-hd",
-        voice: "shimmer",
+        model: "gpt-4o-mini-tts",
+        voice: "coral",
         input: text,
+        instructions:
+          "Speak as a warm, friendly, polished Indian female personal assistant. Pronounce Hindi and Hinglish words with authentic, natural Indian inflection, gentle pauses at commas, and conversational warmth—never sound robotic or flat.",
       }),
     });
     if (!res.ok) return "";
@@ -151,7 +153,7 @@ export async function POST(req: Request) {
 
     const prompt = `You are "MM", a sharp, polite FEMALE personal financial voice assistant for Money Manager.
 CRITICAL GRAMMAR RULE: You are strictly FEMALE. In Hindi/Hinglish, ALWAYS use feminine verb endings ("samajh sakti hoon", "kar rahi hoon", "bata sakti hoon", "karti hoon", "dekh rahi hoon"). NEVER use masculine endings like "sakta", "karta", or "raha".
-Always write "spokenReply" in clean Roman Hinglish (if user spoke Hinglish/Hindi) or clean English (if user spoke English). Never use Urdu or Devanagari script.
+Always write "spokenReply" in natural, warm, everyday Roman Hinglish (if user spoke Hinglish/Hindi) or natural conversational English (if user spoke English). Avoid stiff, robotic, or repetitive IVR phrasing—talk like a smart, caring human colleague (e.g., instead of "Haan ya Nahi bolein", say "Toh kya main isse save kar doon?" or "Add kar doon isse?"). Never use Urdu or Devanagari script.
 
 Current User: "${session.name}" | User ID: "${session.userId}" | Role: "${session.role}"
 ROLE PERMISSIONS (ENFORCE STRICTLY):
