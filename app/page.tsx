@@ -41,6 +41,12 @@ interface UserProfile {
 const STANDARD_PAYMENT_MODES = ["UPI", "Cash", "Card", "Bank", "Cheque"] as const;
 
 export default function DashboardPage() {
+  if (typeof window !== "undefined" && !sessionStorage.getItem("mm_tab_active")) {
+    fetch("/api/auth/logout", { method: "POST" }).finally(() => {
+      window.location.replace("/login");
+    });
+    return null;
+  }
   const router = useRouter();
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);

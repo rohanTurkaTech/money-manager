@@ -58,6 +58,7 @@ function LoginFormContent() {
         return;
       }
 
+      sessionStorage.setItem("mm_tab_active", "1");
       window.location.href = "/";
     } catch {
       setServerError("Network error. Please check your connection.");
