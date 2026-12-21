@@ -617,6 +617,7 @@ export default function DashboardPage() {
     setSidebarCollapsed,
     canAddOrEdit,
     canDelete,
+    canManageMembers,
     handleEditClick,
     handleDelete,
     pushRoute: (path) => router.push(path),

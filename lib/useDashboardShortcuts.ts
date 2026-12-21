@@ -10,6 +10,7 @@ interface UseDashboardShortcutsProps {
   setSidebarCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   canAddOrEdit: boolean;
   canDelete: boolean;
+  canManageMembers?: boolean;
   handleEditClick: (item: any) => void;
   handleDelete: (id: string) => void;
   pushRoute: (path: string) => void;
@@ -25,6 +26,7 @@ export function useDashboardShortcuts({
   setSidebarCollapsed,
   canAddOrEdit,
   canDelete,
+  canManageMembers = false,
   handleEditClick,
   handleDelete,
   pushRoute,
@@ -65,14 +67,14 @@ export function useDashboardShortcuts({
       if (e.altKey && (e.code === "KeyM" || e.key.toLowerCase() === "m" || e.key === "µ")) {
         e.preventDefault();
         e.stopPropagation();
-        pushRoute("/members");
+        if (canManageMembers) pushRoute("/members");
         return;
       }
 
       if (e.altKey && (e.code === "KeyH" || e.key.toLowerCase() === "h" || e.key === "˙")) {
         e.preventDefault();
         e.stopPropagation();
-        pushRoute("/audit-logs");
+        if (canManageMembers) pushRoute("/audit-logs");
         return;
       }
 
