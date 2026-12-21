@@ -69,6 +69,13 @@ export function useDashboardShortcuts({
         return;
       }
 
+      if (e.altKey && (e.code === "KeyH" || e.key.toLowerCase() === "h" || e.key === "˙")) {
+        e.preventDefault();
+        e.stopPropagation();
+        pushRoute("/audit-logs");
+        return;
+      }
+
       if (e.altKey && (e.code === "KeyS" || e.key.toLowerCase() === "s" || e.key === "ß")) {
         e.preventDefault();
         e.stopPropagation();
