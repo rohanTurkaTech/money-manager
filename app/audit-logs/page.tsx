@@ -33,6 +33,18 @@ export default function AuditLogsPage() {
   const isAdmin = currentRole === "admin";
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && (e.code === "KeyB" || e.key.toLowerCase() === "b" || e.key === "∫")) {
+        e.preventDefault();
+        e.stopPropagation();
+        router.push("/");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [router]);
+
+  useEffect(() => {
     const loadLogs = async () => {
       try {
         const res = await fetch("/api/audit-logs");
