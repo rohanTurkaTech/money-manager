@@ -1,12 +1,18 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { checkPasswordStrength, isStrongPassword } from "@/lib/validators";
 
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem("mm_tab_active");
+    }
+    fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+  }, []);
   const token = searchParams.get("token");
   const isInvite = searchParams.get("invite") === "1";
   const invitedEmail = searchParams.get("email") || "";

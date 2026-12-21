@@ -27,10 +27,11 @@ async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise
       },
       body: JSON.stringify({
         model: "gpt-4o-mini-tts",
-        voice: "sage",
+        voice: "nova",
+        speed: 1.08,
         input: text,
         instructions:
-          "Speak like a real, warm, empathetic Indian woman having a natural face-to-face conversation. Use natural Indian English and Hindi pronunciation, gentle micro-pauses, varied pitch, and human warmth—never sound like an automated assistant or text-to-speech engine.",
+          "Speak in a light, youthful, energetic young Indian girl voice (around 19-20 years old) with a naturally higher, sweet, cheerful vocal tone—not a mature woman. Keep the speech fluid, smooth, and effortless with natural Indian Hindi/Hinglish pronunciation and zero awkward pauses.",
       }),
     });
     if (!res.ok) return "";

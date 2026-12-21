@@ -17,8 +17,13 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  // Only clear token if user explicitly hits Back button to /login or /register while already logged in
-  if (token && (pathname === "/login" || pathname === "/register")) {
+  // Immediately clear any existing logged-in session when user opens /verify-email (invite link), /login, or /register
+  if (
+    token &&
+    (pathname === "/login" ||
+      pathname === "/register" ||
+      pathname.startsWith("/verify-email"))
+  ) {
     const res = NextResponse.next();
     res.cookies.set("token", "", {
       httpOnly: true,
