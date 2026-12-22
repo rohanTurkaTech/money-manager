@@ -20,7 +20,13 @@ export default function ClerkGoogleButton({ label = "Continue with Google" }: { 
       window.location.href = "/";
       return;
     }
-    if (!signIn || isBusy) return;
+    if (!signIn) {
+      setSsoError(
+        "Google SSO requires a custom production domain (or localhost). Please use Email & Password above (or Register tab to create a new workspace)."
+      );
+      return;
+    }
+    if (isBusy) return;
     setSsoError("");
     try {
       const origin = window.location.origin;
@@ -33,7 +39,7 @@ export default function ClerkGoogleButton({ label = "Continue with Google" }: { 
         setSsoError(error.longMessage || error.message || "Google sign-in failed.");
       }
     } catch {
-      setSsoError("Google sign-in failed. Please try again.");
+      setSsoError("Google sign-in failed. Please use Email & Password above.");
     }
   };
 
@@ -48,7 +54,9 @@ export default function ClerkGoogleButton({ label = "Continue with Google" }: { 
       </div>
 
       {ssoError && (
-        <p className="mb-2 text-[11px] font-medium text-rose-600 text-center">{ssoError}</p>
+        <p className="mb-2.5 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-center">
+          {ssoError}
+        </p>
       )}
 
       <button
