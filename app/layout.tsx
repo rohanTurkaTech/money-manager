@@ -37,10 +37,13 @@ export default function RootLayout({
   return (
     <ClerkProvider
       publishableKey={publishableKey}
-      signInUrl="/login"
-      signUpUrl="/register"
+      signInUrl="/sign-in"
+      signUpUrl="/sign-up"
       signInFallbackRedirectUrl="/"
       signUpFallbackRedirectUrl="/"
+      appearance={{
+        options: { unsafe_disableDevelopmentModeWarnings: true },
+      }}
     >
       {content}
     </ClerkProvider>

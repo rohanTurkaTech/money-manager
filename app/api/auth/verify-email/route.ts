@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
-import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import AuditLog from "@/models/AuditLog";
 import { isStrongPassword } from "@/lib/validators";
 import { sendVerificationEmail, sendMemberInviteEmail } from "@/lib/email";
+import { hashPassword } from "@/lib/password";
 
 export async function POST(req: Request) {
   try {
@@ -95,7 +96,7 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      user.password = await bcrypt.hash(password, 10);
+      user.password = await hashPassword(password);
     }
 
     user.isVerified = true;
@@ -103,6 +104,16 @@ export async function POST(req: Request) {
     user.verificationTokenExpiry = undefined;
     await user.save();
 
+    if (password) {
+      const token = jwt.sign(
+        { userId: user._id, role: user.role || "admin", workspaceId: user.workspaceId || user._id },
+        process.env.JWT_SECRET!,
+        { expiresIn: "7d" }
+      );
+      const response = NextResponse.json({ message: "Email verified & password set successfully! Signing you in...", autoLogin: true });
+      response.cookies.set("token", token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 7 });
+      return response;
+    }
     return NextResponse.json(
       {
         message: password

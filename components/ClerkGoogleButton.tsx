@@ -1,45 +1,69 @@
 "use client";
 
 import { useState } from "react";
-import { useSignIn, useUser } from "@clerk/nextjs";
+import { useClerk, useUser } from "@clerk/nextjs";
+import { useSignIn } from "@clerk/nextjs/legacy";
 
 export default function ClerkGoogleButton({ label = "Continue with Google" }: { label?: string }) {
-  const { signIn, fetchStatus } = useSignIn();
+  const { isLoaded, signIn } = useSignIn();
+  const { signOut } = useClerk();
   const { isSignedIn } = useUser();
   const [ssoError, setSsoError] = useState("");
+  const [starting, setStarting] = useState(false);
 
   if (!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
     return null;
   }
 
-  const isBusy = fetchStatus === "fetching";
+  const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
+  if (
+    typeof window !== "undefined" &&
+    publishableKey.startsWith("pk_test_") &&
+    window.location.hostname.endsWith(".workers.dev")
+  ) {
+    return (
+      <p className="mt-4 text-center text-xs text-stone-500">
+        Google SSO is available on localhost; use Email &amp; Password on this preview domain
+      </p>
+    );
+  }
 
   const handleGoogleAuth = async () => {
-    if (isSignedIn) {
-      sessionStorage.setItem("mm_tab_active", "1");
-      window.location.href = "/";
-      return;
-    }
-    if (!signIn) {
-      setSsoError(
-        "Google SSO requires a custom production domain (or localhost). Please use Email & Password above (or Register tab to create a new workspace)."
-      );
-      return;
-    }
-    if (isBusy) return;
+    if (starting) return;
     setSsoError("");
+    setStarting(true);
+
     try {
+      if (isSignedIn) {
+        await Promise.race([
+          signOut(),
+          new Promise((resolve) => setTimeout(resolve, 1200)),
+        ]);
+      }
+
+      // A stale email/password cookie takes precedence over Clerk in getAuthSession().
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+
+      if (!isLoaded || !signIn) {
+        window.location.href = "/sign-in";
+        return;
+      }
+
       const origin = window.location.origin;
-      const { error } = await signIn.sso({
+      await signIn.authenticateWithRedirect({
         strategy: "oauth_google",
         redirectUrl: `${origin}/sso-callback`,
-        redirectCallbackUrl: `${origin}/`,
+        redirectUrlComplete: `${origin}/`,
       });
-      if (error) {
-        setSsoError(error.longMessage || error.message || "Google sign-in failed.");
+      setStarting(false);
+    } catch (err: any) {
+      const msg = err?.errors?.[0]?.longMessage || err?.errors?.[0]?.message || err?.message;
+      if (msg) {
+        setSsoError(msg);
+        setStarting(false);
+      } else {
+        window.location.href = "/sign-in";
       }
-    } catch {
-      setSsoError("Google sign-in failed. Please use Email & Password above.");
     }
   };
 
@@ -61,7 +85,8 @@ export default function ClerkGoogleButton({ label = "Continue with Google" }: { 
 
       <button
         type="button"
-        disabled={isBusy}
+        disabled={starting}
+        onMouseDown={(e) => e.preventDefault()}
         onClick={handleGoogleAuth}
         className="w-full py-2.5 px-4 bg-stone-100/80 hover:bg-stone-100 text-stone-800 border border-stone-200 text-sm font-semibold rounded-xl flex items-center justify-center gap-2.5 transition disabled:opacity-50 cursor-pointer"
       >
@@ -83,7 +108,7 @@ export default function ClerkGoogleButton({ label = "Continue with Google" }: { 
             d="M12 4.75c1.79 0 3.41.62 4.68 1.82l3.51-3.51C18.07 1.19 15.3 0 12 0 7.24 0 3.05 2.8 1.02 6.82l4.01 3.14c.98-2.94 3.73-5.21 6.97-5.21Z"
           />
         </svg>
-        {isBusy ? "Connecting to Google..." : label}
+        {starting ? "Connecting to Google..." : label}
       </button>
     </div>
   );

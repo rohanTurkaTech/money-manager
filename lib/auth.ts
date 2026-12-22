@@ -15,29 +15,8 @@ export interface AuthSession {
 
 export async function getAuthSession(): Promise<AuthSession | null> {
   try {
-    // 1. Check explicit custom JWT session cookie first (manual email/password login)
-    const cookieStore = await cookies();
-    const token = cookieStore.get("token")?.value;
-    if (token) {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET!) as { userId: string };
-      await connectDB();
-
-      const user = await User.findById(decoded.userId).select("name email role workspaceId");
-      if (user) {
-        const role: UserRole = user.role || "admin";
-        const workspaceId = (user.workspaceId || user._id).toString();
-
-        return {
-          userId: user._id.toString(),
-          role,
-          workspaceId,
-          name: user.name,
-          email: user.email,
-        };
-      }
-    }
-
-    // 2. Check Clerk SSO session
+    // Prefer Clerk when both session types exist so a stale password cookie
+    // cannot override the Google identity or its invited workspace permissions.
     if (process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY) {
       const authState = await auth();
       const clerkUserId = authState?.userId;
@@ -45,42 +24,41 @@ export async function getAuthSession(): Promise<AuthSession | null> {
       if (clerkUserId) {
         await connectDB();
 
+        const client = await clerkClient();
+        const clerkProfile = await client.users.getUser(clerkUserId);
+        const primaryEmailRecord =
+          clerkProfile.emailAddresses.find((entry) => entry.id === clerkProfile.primaryEmailAddressId) ||
+          clerkProfile.emailAddresses[0];
+        const primaryEmail = primaryEmailRecord?.emailAddress.toLowerCase().trim() || "";
+
         let dbUser = await User.findOne({ clerkId: clerkUserId });
+        if (!dbUser && primaryEmail) {
+          const escapedEmail = primaryEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          dbUser = await User.findOne({ email: { $regex: `^${escapedEmail}$`, $options: "i" } });
+        }
 
-        if (!dbUser) {
-          const client = await clerkClient();
-          const clerkProfile = await client.users.getUser(clerkUserId);
-          const primaryEmail =
-            clerkProfile?.emailAddresses?.[0]?.emailAddress?.toLowerCase().trim() || "";
+        if (dbUser) {
+          // Keep invited workspace and role; Google only verifies and links the existing account.
+          dbUser.clerkId = clerkUserId;
+          dbUser.isVerified = true;
+          if (!dbUser.workspaceId) dbUser.workspaceId = dbUser._id;
+          await dbUser.save();
+        } else if (primaryEmail) {
+          const displayName =
+            [clerkProfile.firstName, clerkProfile.lastName].filter(Boolean).join(" ").trim() ||
+            clerkProfile.username ||
+            primaryEmail.split("@")[0];
 
-          if (primaryEmail) {
-            dbUser = await User.findOne({ email: primaryEmail });
-
-            const displayName =
-              [clerkProfile?.firstName, clerkProfile?.lastName].filter(Boolean).join(" ").trim() ||
-              clerkProfile?.username ||
-              primaryEmail.split("@")[0];
-
-            if (dbUser) {
-              // Existing/invited team member: join their assigned company workspace & role
-              dbUser.clerkId = clerkUserId;
-              dbUser.isVerified = true;
-              if (!dbUser.workspaceId) dbUser.workspaceId = dbUser._id;
-              await dbUser.save();
-            } else {
-              // Brand-new uninvited user: create their own isolated workspace as Admin
-              dbUser = await User.create({
-                clerkId: clerkUserId,
-                name: displayName,
-                email: primaryEmail,
-                password: "",
-                role: "admin",
-                isVerified: true,
-              });
-              dbUser.workspaceId = dbUser._id;
-              await dbUser.save();
-            }
-          }
+          dbUser = await User.create({
+            clerkId: clerkUserId,
+            name: displayName,
+            email: primaryEmail,
+            password: "",
+            role: "admin",
+            isVerified: true,
+          });
+          dbUser.workspaceId = dbUser._id;
+          await dbUser.save();
         }
 
         if (dbUser) {
@@ -95,6 +73,25 @@ export async function getAuthSession(): Promise<AuthSession | null> {
             email: dbUser.email,
           };
         }
+      }
+    }
+
+    // Email/password session fallback.
+    const cookieStore = await cookies();
+    const token = cookieStore.get("token")?.value;
+    if (token) {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET!) as { userId: string };
+      await connectDB();
+
+      const user = await User.findById(decoded.userId).select("name email role workspaceId");
+      if (user) {
+        return {
+          userId: user._id.toString(),
+          role: user.role || "admin",
+          workspaceId: (user.workspaceId || user._id).toString(),
+          name: user.name,
+          email: user.email,
+        };
       }
     }
 

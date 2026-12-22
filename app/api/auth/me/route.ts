@@ -48,15 +48,18 @@ export async function GET(req: Request) {
     }
   }
 
-  return NextResponse.json({
-    user: {
-      id: session.userId,
-      clerkId: session.clerkId || null,
-      authProvider: session.clerkId ? "clerk" : "jwt",
-      name: session.name,
-      email: session.email,
-      role: session.role,
-      workspaceId: session.workspaceId,
+  return NextResponse.json(
+    {
+      user: {
+        id: session.userId,
+        clerkId: session.clerkId || null,
+        authProvider: session.clerkId ? "clerk" : "jwt",
+        name: session.name,
+        email: session.email,
+        role: session.role,
+        workspaceId: session.workspaceId,
+      },
     },
-  });
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }

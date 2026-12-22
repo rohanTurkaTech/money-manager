@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
-import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import User, { UserRole } from "@/models/User";
 import { getAuthSession } from "@/lib/auth";
 import { isValidEmail, isValidName, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
 import { sendMemberInviteEmail } from "@/lib/email";
+import { hashPassword } from "@/lib/password";
 
 export async function GET(req: Request) {
   const session = await getAuthSession();
@@ -97,8 +97,8 @@ export async function POST(req: Request) {
   }
 
   const verificationToken = crypto.randomBytes(32).toString("hex");
-  const verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
-  const tempPasswordHash = await bcrypt.hash(crypto.randomBytes(16).toString("hex"), 10);
+  const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const tempPasswordHash = await hashPassword(crypto.randomUUID());
 
   const member = await User.create({
     name: name.trim(),

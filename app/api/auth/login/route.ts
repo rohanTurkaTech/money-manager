@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
-import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import AuditLog from "@/models/AuditLog";
 import { isValidEmail, isStrongPassword, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
-import { sendVerificationEmail } from "@/lib/email";
+import { hashPassword, isLegacyBcryptHash, verifyPassword } from "@/lib/password";
 
 export async function POST(req: Request) {
   try {
@@ -48,7 +46,7 @@ export async function POST(req: Request) {
         );
       }
 
-      const isMatchUnverified = await bcrypt.compare(password, user.password);
+      const isMatchUnverified = await verifyPassword(password, user.password);
       if (!isMatchUnverified) {
         return NextResponse.json(
           { error: "Incorrect password. Please check and try again." },
@@ -56,34 +54,21 @@ export async function POST(req: Request) {
         );
       }
 
-      const url = new URL(req.url);
-      const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
-      const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
-      const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
-
-      try {
-        const freshToken = crypto.randomBytes(32).toString("hex");
-        user.verificationToken = freshToken;
-        user.verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
-        await sendVerificationEmail(user.email, user.name, freshToken, origin);
-        await user.save();
-        return NextResponse.json(
-          { error: "Verification email sent! Please check your inbox to verify before signing in." },
-          { status: 403 }
-        );
-      } catch {
-        user.isVerified = true;
-        user.verificationToken = "";
-        if (!user.workspaceId) user.workspaceId = user._id;
-        await user.save();
-      }
+      // Self-registered users left unverified by a paused mail transport can sign in directly.
+      user.isVerified = true;
+      user.verificationToken = "";
+      user.verificationTokenExpiry = undefined;
+      if (!user.workspaceId) user.workspaceId = user._id;
+      if (isLegacyBcryptHash(user.password)) user.password = await hashPassword(password);
+      await user.save();
     } else {
-      const isMatch = await bcrypt.compare(password, user.password);
+      const isMatch = await verifyPassword(password, user.password);
       if (!isMatch) {
-        return NextResponse.json(
-          { error: "Incorrect password. Please check and try again." },
-          { status: 401 }
-        );
+        return NextResponse.json({ error: "Incorrect password. Please check and try again." }, { status: 401 });
+      }
+      if (isLegacyBcryptHash(user.password)) {
+        user.password = await hashPassword(password);
+        await user.save();
       }
     }
 

@@ -34,7 +34,9 @@ export default function ForgotPasswordPage() {
         body: JSON.stringify({ email: email.trim() }),
       });
 
-      const data = await res.json();
+      const responseText = await res.text();
+      let data: any = {};
+      try { data = responseText ? JSON.parse(responseText) : {}; } catch { throw new Error("Server returned an unexpected response. Please try again."); }
       if (!res.ok) {
         setServerError(data.error || "Failed to send OTP");
         return;

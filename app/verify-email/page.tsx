@@ -1,18 +1,12 @@
 "use client";
 
-import { Suspense, useState, useEffect } from "react";
+import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { checkPasswordStrength, isStrongPassword } from "@/lib/validators";
 
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      sessionStorage.removeItem("mm_tab_active");
-    }
-    fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-  }, []);
   const token = searchParams.get("token");
   const isInvite = searchParams.get("invite") === "1";
   const invitedEmail = searchParams.get("email") || "";
@@ -65,18 +59,20 @@ function VerifyEmailContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(isInvite ? { token, email: invitedEmail, password } : { token }),
       });
-      const data = await res.json();
+      const text = await res.text();
+      let data: any = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { throw new Error("Server returned an unexpected response."); }
 
       if (res.ok) {
-        try {
-          sessionStorage.clear();
-          await fetch("/api/auth/logout", { method: "POST" });
-        } catch {}
-
+        if (data.autoLogin) {
+          sessionStorage.setItem("mm_tab_active", "1");
+          window.location.href = "/";
+          return;
+        }
         setStatus("success");
         setMessage(data.message);
         setTimeout(() => {
-          window.location.replace("/login");
+          window.location.href = "/login";
         }, 1500);
       } else {
         if (res.status !== 410) setStatus("error");

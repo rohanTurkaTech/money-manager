@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/password";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "OTP has expired" }, { status: 400 });
     }
 
-    user.password = await bcrypt.hash(newPassword, 10);
+    user.password = await hashPassword(newPassword);
     user.resetOtp = undefined;
     user.resetOtpExpiry = undefined;
     await user.save();

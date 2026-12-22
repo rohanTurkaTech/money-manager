@@ -13,6 +13,7 @@ export default function ClerkSignInPage() {
         forceRedirectUrl="/"
         fallbackRedirectUrl="/"
         appearance={{
+          options: { elevation: "flush" },
           variables: {
             colorPrimary: "#0f766e",
             colorForeground: "#292524",
