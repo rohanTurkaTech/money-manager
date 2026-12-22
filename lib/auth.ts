@@ -24,7 +24,7 @@ export async function getAuthSession(): Promise<AuthSession | null> {
 
       const user = await User.findById(decoded.userId).select("name email role workspaceId");
       if (user) {
-        const role: UserRole = user.role || "guest";
+        const role: UserRole = user.role || "admin";
         const workspaceId = (user.workspaceId || user._id).toString();
 
         return {
@@ -62,35 +62,29 @@ export async function getAuthSession(): Promise<AuthSession | null> {
               primaryEmail.split("@")[0];
 
             if (dbUser) {
-              // Existing team member: preserve exact assigned role & workspaceId
+              // Existing/invited team member: join their assigned company workspace & role
               dbUser.clerkId = clerkUserId;
               dbUser.isVerified = true;
               if (!dbUser.workspaceId) dbUser.workspaceId = dbUser._id;
               await dbUser.save();
             } else {
-              // Brand new email not in Team & Member Roles -> assign read-only "guest" in primary workspace
-              const primaryAdmin = await User.findOne({ role: "admin" }).sort({ createdAt: 1 });
-              const targetWorkspaceId = primaryAdmin?.workspaceId || primaryAdmin?._id;
-
+              // Brand-new uninvited user: create their own isolated workspace as Admin
               dbUser = await User.create({
                 clerkId: clerkUserId,
                 name: displayName,
                 email: primaryEmail,
                 password: "",
-                role: "guest",
-                ...(targetWorkspaceId ? { workspaceId: targetWorkspaceId } : {}),
+                role: "admin",
                 isVerified: true,
               });
-              if (!dbUser.workspaceId) {
-                dbUser.workspaceId = dbUser._id;
-                await dbUser.save();
-              }
+              dbUser.workspaceId = dbUser._id;
+              await dbUser.save();
             }
           }
         }
 
         if (dbUser) {
-          const role: UserRole = dbUser.role || "guest";
+          const role: UserRole = dbUser.role || "admin";
           const workspaceId = (dbUser.workspaceId || dbUser._id).toString();
           return {
             userId: dbUser._id.toString(),
