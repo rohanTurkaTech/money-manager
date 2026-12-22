@@ -2,13 +2,10 @@
 
 import { useState } from "react";
 import { useClerk, useUser } from "@clerk/nextjs";
-import { useSignIn } from "@clerk/nextjs/legacy";
 
 export default function ClerkGoogleButton({ label = "Continue with Google" }: { label?: string }) {
-  const { isLoaded, signIn } = useSignIn();
   const { signOut } = useClerk();
   const { isSignedIn } = useUser();
-  const [ssoError, setSsoError] = useState("");
   const [starting, setStarting] = useState(false);
 
   if (!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
@@ -30,7 +27,6 @@ export default function ClerkGoogleButton({ label = "Continue with Google" }: { 
 
   const handleGoogleAuth = async () => {
     if (starting) return;
-    setSsoError("");
     setStarting(true);
 
     try {
@@ -40,31 +36,9 @@ export default function ClerkGoogleButton({ label = "Continue with Google" }: { 
           new Promise((resolve) => setTimeout(resolve, 1200)),
         ]);
       }
+    } catch {}
 
-      // A stale email/password cookie takes precedence over Clerk in getAuthSession().
-      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
-
-      if (!isLoaded || !signIn) {
-        window.location.href = "/sign-in";
-        return;
-      }
-
-      const origin = window.location.origin;
-      await signIn.authenticateWithRedirect({
-        strategy: "oauth_google",
-        redirectUrl: `${origin}/sso-callback`,
-        redirectUrlComplete: `${origin}/`,
-      });
-      setStarting(false);
-    } catch (err: any) {
-      const msg = err?.errors?.[0]?.longMessage || err?.errors?.[0]?.message || err?.message;
-      if (msg) {
-        setSsoError(msg);
-        setStarting(false);
-      } else {
-        window.location.href = "/sign-in";
-      }
-    }
+    window.location.href = "/sign-in";
   };
 
   return (
@@ -76,12 +50,6 @@ export default function ClerkGoogleButton({ label = "Continue with Google" }: { 
         </span>
         <div className="border-t border-stone-200 w-full" />
       </div>
-
-      {ssoError && (
-        <p className="mb-2.5 text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 text-center">
-          {ssoError}
-        </p>
-      )}
 
       <button
         type="button"
@@ -108,7 +76,7 @@ export default function ClerkGoogleButton({ label = "Continue with Google" }: { 
             d="M12 4.75c1.79 0 3.41.62 4.68 1.82l3.51-3.51C18.07 1.19 15.3 0 12 0 7.24 0 3.05 2.8 1.02 6.82l4.01 3.14c.98-2.94 3.73-5.21 6.97-5.21Z"
           />
         </svg>
-        {starting ? "Connecting to Google..." : label}
+        {starting ? "Opening Google Sign-In..." : label}
       </button>
     </div>
   );

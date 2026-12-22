@@ -32,6 +32,10 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== "undefined" && window.location.hash.includes("protect-check")) {
+      window.location.replace("/sign-up" + window.location.hash);
+      return;
+    }
     nameRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey && (e.code === "KeyL" || e.key.toLowerCase() === "l" || e.key === "¬")) {
