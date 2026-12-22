@@ -29,3 +29,10 @@ bunx wrangler secret put MAILFLARE_API_URL
 bunx wrangler secret put MAILFLARE_API_KEY
 bunx wrangler secret put MAILFLARE_FROM_EMAIL
 ```
+
+---
+
+## Final Production Decision (`workers.dev` Temp Domain)
+- **Active Deployment URL:** `https://workers.dev`
+- **DNS Decision:** Per team lead confirmation, `turka.tech` authoritative nameservers remain at the existing registrar (no zone transfer required).
+- **Email Transport:** Application routes transactional emails via configured HTTPS Mailflare relay (`MAILFLARE_API_URL` / `MAILFLARE_API_KEY`) when provisioned, with automatic fallback transport configured via environment secrets.
