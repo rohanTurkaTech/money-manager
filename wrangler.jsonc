@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "money-manager",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "money-manager-db",
+      "database_id": "831f1687-0189-434b-bb29-c269636ba87e",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "APP_ENV": "cloudflare-production",
+    "MAILFLARE_FROM_EMAIL": "noreply@turka.tech",
+    "MAILFLARE_FROM_NAME": "Money Manager"
+  }
+}

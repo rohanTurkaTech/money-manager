@@ -3,6 +3,7 @@ import mongoose, { Schema, Document } from "mongoose";
 export type UserRole = "admin" | "manager" | "employee" | "guest";
 
 export interface IUser extends Document {
+  clerkId?: string;
   name: string;
   email: string;
   password: string;
@@ -13,13 +14,17 @@ export interface IUser extends Document {
   verificationTokenExpiry?: Date;
   resetOtp?: string;
   resetOtpExpiry?: Date;
+  registrationVisitorId?: string;
+  lastLoginVisitorId?: string;
+  knownVisitorIds?: string[];
 }
 
 const UserSchema = new Schema<IUser>(
   {
+    clerkId: { type: String, index: true, sparse: true },
     name: { type: String, required: true },
     email: { type: String, required: true, unique: true, lowercase: true },
-    password: { type: String, required: true },
+    password: { type: String, required: false, default: "" },
     role: {
       type: String,
       enum: ["admin", "manager", "employee", "guest"],
@@ -31,6 +36,9 @@ const UserSchema = new Schema<IUser>(
     verificationTokenExpiry: { type: Date },
     resetOtp: { type: String },
     resetOtpExpiry: { type: Date },
+    registrationVisitorId: { type: String, default: "" },
+    lastLoginVisitorId: { type: String, default: "" },
+    knownVisitorIds: { type: [String], default: [] },
   },
   { timestamps: true }
 );

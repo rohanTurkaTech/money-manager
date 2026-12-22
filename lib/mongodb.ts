@@ -10,8 +10,24 @@ export async function connectDB() {
     throw new Error("Please define MONGODB_URI in .env");
   }
 
-  if (!global._mongooseConn) {
-    global._mongooseConn = mongoose.connect(MONGODB_URI);
+  if (mongoose.connection.readyState === 1) {
+    return mongoose;
   }
+
+  if (mongoose.connection.readyState === 2 && global._mongooseConn) {
+    return global._mongooseConn;
+  }
+
+  global._mongooseConn = mongoose
+    .connect(MONGODB_URI, {
+      serverSelectionTimeoutMS: 8000,
+      connectTimeoutMS: 8000,
+      maxPoolSize: 3,
+    })
+    .catch((err) => {
+      global._mongooseConn = undefined;
+      throw err;
+    });
+
   return global._mongooseConn;
 }

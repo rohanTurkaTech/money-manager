@@ -1,5 +1,7 @@
 "use client";
 
+import ClerkGoogleButton from "@/components/ClerkGoogleButton";
+
 import { Suspense, useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -74,8 +76,8 @@ function LoginFormContent() {
 
       sessionStorage.setItem("mm_tab_active", "1");
       window.location.href = "/";
-    } catch {
-      setServerError("Network error. Please check your connection.");
+    } catch (err: any) {
+      setServerError(err?.message || "Network error. Please check your connection.");
     } finally {
       setLoading(false);
     }
@@ -198,6 +200,7 @@ function LoginFormContent() {
           {loading ? "Signing in..." : "Sign In"}
         </button>
       </form>
+      <ClerkGoogleButton label="Continue with Google" />
     </div>
   );
 }

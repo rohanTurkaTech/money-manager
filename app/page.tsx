@@ -5,6 +5,8 @@ import VoiceTransactionButton, { VoiceExtractedData } from "@/components/VoiceTr
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useUser, useClerk } from "@clerk/nextjs";
+import { getDeviceFingerprint } from "@/lib/fingerprint";
 import { DEFAULT_CATEGORY_TREE, DeepCategoryTree } from "@/lib/categories";
 import { useDashboardShortcuts } from "@/lib/useDashboardShortcuts";
 
@@ -41,13 +43,27 @@ interface UserProfile {
 const STANDARD_PAYMENT_MODES = ["UPI", "Cash", "Card", "Bank", "Cheque"] as const;
 
 export default function DashboardPage() {
-  if (typeof window !== "undefined" && !sessionStorage.getItem("mm_tab_active")) {
-    fetch("/api/auth/logout", { method: "POST" }).finally(() => {
-      window.location.replace("/login");
-    });
-    return null;
-  }
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!sessionStorage.getItem("mm_tab_active")) {
+      fetch("/api/auth/me")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.user?.authProvider === "clerk") {
+            sessionStorage.setItem("mm_tab_active", "1");
+            setUser(data.user);
+          } else {
+            fetch("/api/auth/logout", { method: "POST" }).finally(() => {
+              window.location.replace("/login");
+            });
+          }
+        })
+        .catch(() => window.location.replace("/login"));
+    }
+  }, []);
   const router = useRouter();
+  const { isSignedIn, user: clerkUser } = useUser();
+  const { signOut } = useClerk();
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
   const [selectedTxIndex, setSelectedTxIndex] = useState<number>(-1);
@@ -195,9 +211,20 @@ export default function DashboardPage() {
 
   const fetchUserProfile = async () => {
     try {
-      const res = await fetch("/api/auth/me");
+      const visitorId = await getDeviceFingerprint();
+      const ssoLoggedKey = "mm_sso_fp_logged";
+      const shouldRecordSso = typeof window !== "undefined" && !sessionStorage.getItem(ssoLoggedKey);
+      const params = new URLSearchParams({
+        visitorId,
+        ...(shouldRecordSso ? { recordSso: "1" } : {}),
+      });
+      const res = await fetch(`/api/auth/me?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
+        if (data?.user?.authProvider === "clerk") {
+          sessionStorage.setItem("mm_tab_active", "1");
+          if (shouldRecordSso) sessionStorage.setItem(ssoLoggedKey, "1");
+        }
         setUser(data.user);
       }
     } catch (error) {
@@ -252,6 +279,28 @@ export default function DashboardPage() {
     fetchCategories();
     fetchTransactions();
   }, []);
+
+  useEffect(() => {
+    if (isSignedIn && clerkUser) {
+      sessionStorage.setItem("mm_tab_active", "1");
+      if (!user) {
+        const fallbackName =
+          clerkUser.fullName ||
+          [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ") ||
+          clerkUser.username ||
+          clerkUser.primaryEmailAddress?.emailAddress?.split("@")[0] ||
+          "User";
+        const fallbackEmail = clerkUser.primaryEmailAddress?.emailAddress || "";
+        setUser({
+          id: clerkUser.id,
+          name: fallbackName,
+          email: fallbackEmail,
+          role: "guest",
+        });
+      }
+      fetchUserProfile();
+    }
+  }, [isSignedIn, clerkUser]);
 
 
   useEffect(() => {
@@ -472,6 +521,10 @@ export default function DashboardPage() {
     try {
       sessionStorage.clear();
       await fetch("/api/auth/logout", { method: "POST" });
+      if (isSignedIn) {
+        await signOut({ redirectUrl: "/login" });
+        return;
+      }
     } catch {}
     window.location.replace("/login");
   };

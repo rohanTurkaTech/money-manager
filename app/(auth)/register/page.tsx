@@ -1,5 +1,7 @@
 "use client";
 
+import ClerkGoogleButton from "@/components/ClerkGoogleButton";
+
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -258,6 +260,7 @@ export default function RegisterPage() {
           {loading ? "Creating Account..." : "Create Account"}
         </button>
       </form>
+      <ClerkGoogleButton label="Sign up with Google" />
     </div>
   );
 }

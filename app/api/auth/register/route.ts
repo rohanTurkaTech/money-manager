@@ -3,12 +3,14 @@ import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import AuditLog from "@/models/AuditLog";
 import { isValidEmail, isValidName, isStrongPassword } from "@/lib/validators";
 import { sendVerificationEmail } from "@/lib/email";
 
 export async function POST(req: Request) {
   try {
-    const { name, email, password } = await req.json();
+    const { name, email, password, visitorId } = await req.json();
+    const cleanVisitorId = typeof visitorId === "string" && visitorId.trim() ? visitorId.trim().slice(0, 128) : "unavailable";
 
     if (!name || !isValidName(name)) {
       return NextResponse.json(
@@ -53,10 +55,21 @@ export async function POST(req: Request) {
       isVerified: false,
       verificationToken,
       verificationTokenExpiry,
+      registrationVisitorId: cleanVisitorId,
+      knownVisitorIds: cleanVisitorId !== "unavailable" ? [cleanVisitorId] : [],
     });
 
     newUser.workspaceId = newUser._id;
     await newUser.save();
+
+    await AuditLog.create({
+      workspaceId: newUser._id,
+      action: "AUTH",
+      summary: `Account registered (${cleanEmail})`,
+      actorName: newUser.name,
+      actorRole: newUser.role,
+      visitorId: cleanVisitorId,
+    });
 
     const origin = req.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
     await sendVerificationEmail(cleanEmail, newUser.name, verificationToken, origin);

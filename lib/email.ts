@@ -1,18 +1,73 @@
 import nodemailer from "nodemailer";
 
-const transporter = nodemailer.createTransport({
-  service: "gmail",
-  auth: {
-    user: process.env.SMTP_EMAIL,
-    pass: process.env.SMTP_PASS,
-  },
-});
+interface EmailPayload {
+  to: string;
+  subject: string;
+  html: string;
+}
 
-export async function sendVerificationEmail(toEmail: string, name: string, token: string, baseUrl: string) {
-  const verifyLink = `${baseUrl}/verify-email?token=${token}`;
+export async function sendTransactionalEmail({ to, subject, html }: EmailPayload) {
+  const mailflareUrl = process.env.MAILFLARE_API_URL;
+  const mailflareKey = process.env.MAILFLARE_API_KEY;
+  const fromEmail = process.env.MAILFLARE_FROM_EMAIL || "noreply@turka.tech";
+  const fromName = process.env.MAILFLARE_FROM_NAME || "Money Manager";
+
+  // Primary: Mailflare HTTP API (Edge/Cloudflare Workers compatible, no TCP SMTP)
+  if (mailflareUrl && mailflareKey) {
+    const response = await fetch(mailflareUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${mailflareKey}`,
+        "X-API-Key": mailflareKey,
+      },
+      body: JSON.stringify({
+        from: `${fromName} <${fromEmail}>`,
+        from_email: fromEmail,
+        from_name: fromName,
+        to,
+        subject,
+        html,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => "Unknown Mailflare error");
+      throw new Error(`Mailflare API error (${response.status}): ${errorText}`);
+    }
+    return;
+  }
+
+  // Fallback: Local Gmail SMTP (for local development before Mailflare keys are added)
+  if (!process.env.SMTP_EMAIL || !process.env.SMTP_PASS) {
+    throw new Error("Email transport not configured: set MAILFLARE_API_URL & MAILFLARE_API_KEY.");
+  }
+
+  const transporter = nodemailer.createTransport({
+    service: "gmail",
+    auth: {
+      user: process.env.SMTP_EMAIL,
+      pass: process.env.SMTP_PASS,
+    },
+  });
 
   await transporter.sendMail({
-    from: `"Money Manager" <${process.env.SMTP_EMAIL}>`,
+    from: `"${fromName}" <${process.env.SMTP_EMAIL}>`,
+    to,
+    subject,
+    html,
+  });
+}
+
+export async function sendVerificationEmail(
+  toEmail: string,
+  name: string,
+  token: string,
+  baseUrl: string
+) {
+  const verifyLink = `${baseUrl}/verify-email?token=${token}`;
+
+  await sendTransactionalEmail({
     to: toEmail,
     subject: "Verify your Money Manager Email (Valid for 10 Minutes)",
     html: `
@@ -38,8 +93,7 @@ export async function sendMemberInviteEmail(
 ) {
   const inviteLink = `${baseUrl}/verify-email?token=${token}&invite=1&email=${encodeURIComponent(toEmail)}`;
 
-  await transporter.sendMail({
-    from: `"Money Manager" <${process.env.SMTP_EMAIL}>`,
+  await sendTransactionalEmail({
     to: toEmail,
     subject: `You're Invited to Money Manager as ${role.toUpperCase()} — Set Your Password`,
     html: `

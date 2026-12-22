@@ -6,12 +6,13 @@ import Link from "next/link";
 
 interface LogItem {
   _id: string;
-  action: "CREATE" | "UPDATE" | "DELETE";
+  action: "CREATE" | "UPDATE" | "DELETE" | "AUTH";
   summary: string;
   beforeData?: string;
   afterData?: string;
   actorName: string;
   actorRole: string;
+  visitorId?: string;
   createdAt: string;
 }
 
@@ -19,6 +20,7 @@ const BADGE_STYLES: Record<string, string> = {
   CREATE: "bg-teal-100 text-teal-800 border-teal-200",
   UPDATE: "bg-amber-100 text-amber-800 border-amber-200",
   DELETE: "bg-rose-100 text-rose-800 border-rose-200",
+  AUTH: "bg-indigo-100 text-indigo-800 border-indigo-200",
 };
 
 export default function AuditLogsPage() {
@@ -141,6 +143,7 @@ export default function AuditLogsPage() {
                   { id: "CREATE", label: "Added" },
                   { id: "UPDATE", label: "Edited" },
                   { id: "DELETE", label: "Deleted" },
+                  { id: "AUTH", label: "Security / Auth" },
                 ] as const
               ).map((tab) => (
                 <button
@@ -201,7 +204,7 @@ export default function AuditLogsPage() {
                     )}
 
                     <p className="text-xs text-stone-500">
-                      By <strong className="text-stone-700">{log.actorName}</strong> ({log.actorRole})
+                      By <strong className="text-stone-700">{log.actorName}</strong> ({log.actorRole}){log.visitorId ? ` • Device: ${log.visitorId.slice(0, 12)}...` : ""}
                     </p>
                   </div>
 

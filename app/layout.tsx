@@ -1,3 +1,4 @@
+import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { Plus_Jakarta_Sans } from "next/font/google";
 
@@ -16,7 +17,9 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-    return (
+  const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
+
+  const content = (
     <html lang="en" suppressHydrationWarning>
       <body
         suppressHydrationWarning
@@ -27,4 +30,19 @@ export default function RootLayout({
     </html>
   );
 
+  if (!publishableKey) {
+    return content;
+  }
+
+  return (
+    <ClerkProvider
+      publishableKey={publishableKey}
+      signInUrl="/login"
+      signUpUrl="/register"
+      signInFallbackRedirectUrl="/"
+      signUpFallbackRedirectUrl="/"
+    >
+      {content}
+    </ClerkProvider>
+  );
 }

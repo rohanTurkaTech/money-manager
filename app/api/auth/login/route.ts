@@ -4,12 +4,14 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import AuditLog from "@/models/AuditLog";
 import { isValidEmail, isStrongPassword, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
 import { sendVerificationEmail, sendMemberInviteEmail } from "@/lib/email";
 
 export async function POST(req: Request) {
   try {
-    const { email, password } = await req.json();
+    const { email, password, visitorId } = await req.json();
+    const cleanVisitorId = typeof visitorId === "string" && visitorId.trim() ? visitorId.trim().slice(0, 128) : "unavailable";
 
     if (!email || !isValidEmail(email)) {
       return NextResponse.json({ error: EMAIL_VALIDATION_ERROR }, { status: 400 });
@@ -89,6 +91,25 @@ export async function POST(req: Request) {
       );
     }
 
+    const knownIds = Array.isArray(user.knownVisitorIds) ? user.knownVisitorIds : [];
+    const isReturningDevice = cleanVisitorId !== "unavailable" && knownIds.includes(cleanVisitorId);
+    if (cleanVisitorId !== "unavailable") {
+      user.lastLoginVisitorId = cleanVisitorId;
+      if (!isReturningDevice) {
+        user.knownVisitorIds = [...knownIds, cleanVisitorId];
+      }
+      await user.save();
+    }
+
+    await AuditLog.create({
+      workspaceId: user.workspaceId || user._id,
+      action: "AUTH",
+      summary: `User signed in (${isReturningDevice ? "Returning device" : "New/unrecognized device"})`,
+      actorName: user.name,
+      actorRole: user.role || "admin",
+      visitorId: cleanVisitorId,
+    });
+
     const token = jwt.sign(
       { userId: user._id, role: user.role || "admin", workspaceId: user.workspaceId || user._id },
       process.env.JWT_SECRET!,
@@ -98,10 +119,11 @@ export async function POST(req: Request) {
     const response = NextResponse.json({ message: "Login successful" }, { status: 200 });
     response.cookies.set("token", token, {
       httpOnly: true,
-      secure: false,
+      secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      });
+      maxAge: 60 * 60 * 24 * 7,
+    });
 
     return response;
   } catch (error) {
