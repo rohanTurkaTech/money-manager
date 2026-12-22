@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 
-const ITERATIONS = 120_000;
+const ITERATIONS = 100_000;
 const encoder = new TextEncoder();
 
 function toBase64Url(bytes: Uint8Array): string {
