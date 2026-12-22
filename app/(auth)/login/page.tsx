@@ -68,7 +68,14 @@ function LoginFormContent() {
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        setServerError("Server returned an unexpected response. Please refresh and try again.");
+        return;
+      }
       if (!res.ok) {
         setServerError(data.error || "Login failed");
         return;

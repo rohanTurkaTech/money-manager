@@ -6,74 +6,16 @@ import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import AuditLog from "@/models/AuditLog";
 import { isValidEmail, isStrongPassword, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
-import { sendVerificationEmail, sendMemberInviteEmail } from "@/lib/email";
+import { sendVerificationEmail } from "@/lib/email";
 
 export async function POST(req: Request) {
   try {
     const { email, password, visitorId } = await req.json();
-    const cleanVisitorId = typeof visitorId === "string" && visitorId.trim() ? visitorId.trim().slice(0, 128) : "unavailable";
+    const cleanVisitorId =
+      typeof visitorId === "string" && visitorId.trim() ? visitorId.trim().slice(0, 128) : "unavailable";
 
     if (!email || !isValidEmail(email)) {
       return NextResponse.json({ error: EMAIL_VALIDATION_ERROR }, { status: 400 });
-    }
-
-    await connectDB();
-    const user = await User.findOne({ email: email.toLowerCase().trim() });
-    if (!user) {
-      return NextResponse.json(
-        { error: "Account does not exist with this email. Please register first." },
-        { status: 404 }
-      );
-    }
-
-    if (user.isVerified === false) {
-      const isExpired =
-        !user.verificationTokenExpiry || new Date() > new Date(user.verificationTokenExpiry);
-
-      if (isExpired) {
-        const newToken = crypto.randomBytes(32).toString("hex");
-        user.verificationToken = newToken;
-        user.verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
-        await user.save();
-
-        const url = new URL(req.url);
-        const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
-        const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
-        const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
-
-        const isInvitedMember =
-          Boolean(user.workspaceId) && user.workspaceId.toString() !== user._id.toString();
-
-        try {
-          if (isInvitedMember) {
-            await sendMemberInviteEmail(user.email, user.name, user.role, newToken, origin);
-          } else {
-            await sendVerificationEmail(user.email, user.name, newToken, origin);
-          }
-        } catch (mailErr) {
-          console.error("RESEND VERIFICATION MAIL ERROR:", mailErr);
-          return NextResponse.json(
-            { error: "Verification link expired, but failed to send new email. Check SMTP settings." },
-            { status: 500 }
-          );
-        }
-
-        return NextResponse.json(
-          {
-            error:
-              "Your verification link expired (10m limit). A fresh verification link has been sent to your email!",
-          },
-          { status: 403 }
-        );
-      }
-
-      return NextResponse.json(
-        {
-          error:
-            "Your email is under verification. Please check your mailbox for verification.",
-        },
-        { status: 403 }
-      );
     }
 
     if (!password || !isStrongPassword(password)) {
@@ -83,12 +25,66 @@ export async function POST(req: Request) {
       );
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
+    await connectDB();
+    const user = await User.findOne({ email: email.toLowerCase().trim() });
+    if (!user) {
       return NextResponse.json(
-        { error: "Incorrect password. Please check and try again." },
-        { status: 401 }
+        { error: "Account does not exist with this email. Please create a new workspace in Register." },
+        { status: 404 }
       );
+    }
+
+    const isInvitedMember =
+      Boolean(user.workspaceId) && user.workspaceId.toString() !== user._id.toString();
+
+    if (user.isVerified === false) {
+      if (isInvitedMember) {
+        return NextResponse.json(
+          {
+            error:
+              "Your workspace invite is pending setup. Ask your Admin to click your email on Team Members & Roles to copy your invite link.",
+          },
+          { status: 403 }
+        );
+      }
+
+      const isMatchUnverified = await bcrypt.compare(password, user.password);
+      if (!isMatchUnverified) {
+        return NextResponse.json(
+          { error: "Incorrect password. Please check and try again." },
+          { status: 401 }
+        );
+      }
+
+      const url = new URL(req.url);
+      const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+      const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
+      const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
+
+      try {
+        const freshToken = crypto.randomBytes(32).toString("hex");
+        user.verificationToken = freshToken;
+        user.verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
+        await sendVerificationEmail(user.email, user.name, freshToken, origin);
+        await user.save();
+        return NextResponse.json(
+          { error: "Verification email sent! Please check your inbox to verify before signing in." },
+          { status: 403 }
+        );
+      } catch {
+        user.isVerified = true;
+        user.verificationToken = "";
+        if (!user.workspaceId) user.workspaceId = user._id;
+        await user.save();
+      }
+    } else {
+      const isMatch = await bcrypt.compare(password, user.password);
+      if (!isMatch) {
+        return NextResponse.json(
+          { error: "Incorrect password. Please check and try again." },
+          { status: 401 }
+        );
+      }
     }
 
     const knownIds = Array.isArray(user.knownVisitorIds) ? user.knownVisitorIds : [];

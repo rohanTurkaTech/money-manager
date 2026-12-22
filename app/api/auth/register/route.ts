@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import AuditLog from "@/models/AuditLog";
@@ -10,7 +11,8 @@ import { sendVerificationEmail } from "@/lib/email";
 export async function POST(req: Request) {
   try {
     const { name, email, password, visitorId } = await req.json();
-    const cleanVisitorId = typeof visitorId === "string" && visitorId.trim() ? visitorId.trim().slice(0, 128) : "unavailable";
+    const cleanVisitorId =
+      typeof visitorId === "string" && visitorId.trim() ? visitorId.trim().slice(0, 128) : "unavailable";
 
     if (!name || !isValidName(name)) {
       return NextResponse.json(
@@ -45,7 +47,7 @@ export async function POST(req: Request) {
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const verificationToken = crypto.randomBytes(32).toString("hex");
-    const verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+    const verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
 
     const newUser = await User.create({
       name: name.trim(),
@@ -71,11 +73,46 @@ export async function POST(req: Request) {
       visitorId: cleanVisitorId,
     });
 
-    const origin = req.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-    await sendVerificationEmail(cleanEmail, newUser.name, verificationToken, origin);
+    const url = new URL(req.url);
+    const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+    const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
+    const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
+
+    let emailSent = true;
+    try {
+      await sendVerificationEmail(cleanEmail, newUser.name, verificationToken, origin);
+    } catch (mailErr) {
+      emailSent = false;
+      console.warn("Registration email skipped (transport paused):", mailErr);
+    }
+
+    if (!emailSent) {
+      newUser.isVerified = true;
+      newUser.verificationToken = "";
+      await newUser.save();
+
+      const token = jwt.sign(
+        { userId: newUser._id, role: "admin", workspaceId: newUser._id },
+        process.env.JWT_SECRET!,
+        { expiresIn: "7d" }
+      );
+
+      const response = NextResponse.json(
+        { autoVerified: true, message: "Workspace created! Signing you in as Admin..." },
+        { status: 201 }
+      );
+      response.cookies.set("token", token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+      });
+      return response;
+    }
 
     return NextResponse.json(
-      { message: "Registration successful! Verification link sent to your email (valid for 10 minutes)." },
+      { autoVerified: false, message: "Registration successful! Verification link sent to your email." },
       { status: 201 }
     );
   } catch (error) {

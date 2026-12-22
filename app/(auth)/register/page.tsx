@@ -99,13 +99,26 @@ export default function RegisterPage() {
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        setServerError("Server returned an unexpected response. Please refresh and try again.");
+        return;
+      }
       if (!res.ok) {
         setServerError(data.error || "Registration failed");
         return;
       }
 
-            router.push("/login?registered=1");
+      if (data.autoVerified) {
+        sessionStorage.setItem("mm_tab_active", "1");
+        window.location.href = "/";
+        return;
+      }
+
+      router.push("/login?registered=1");
     } catch {
       setServerError("Network error. Please try again.");
     } finally {
