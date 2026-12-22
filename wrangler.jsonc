@@ -22,5 +22,11 @@
     "APP_ENV": "cloudflare-production",
     "MAILFLARE_FROM_EMAIL": "noreply@turka.tech",
     "MAILFLARE_FROM_NAME": "Money Manager"
-  }
+  },
+  "r2_buckets": [
+    {
+      "binding": "STORAGE_BUCKET",
+      "bucket_name": "money-manager-assets"
+    }
+  ]
 }
