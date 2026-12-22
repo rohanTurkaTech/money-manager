@@ -1,5 +1,3 @@
-import nodemailer from "nodemailer";
-
 interface EmailPayload {
   to: string;
   subject: string;
@@ -38,12 +36,18 @@ export async function sendTransactionalEmail({ to, subject, html }: EmailPayload
     return;
   }
 
-  // Fallback: Local Gmail SMTP (for local development before Mailflare keys are added)
+  // Skip raw TCP SMTP on Cloudflare Workers runtime (not supported in edge isolates)
+  if (process.env.APP_ENV === "cloudflare-production") {
+    throw new Error("Email delivery paused on Cloudflare Workers until Mailflare API keys are configured.");
+  }
+
+  // Fallback: Local Gmail SMTP (for local Node.js development only)
   if (!process.env.SMTP_EMAIL || !process.env.SMTP_PASS) {
     throw new Error("Email transport not configured: set MAILFLARE_API_URL & MAILFLARE_API_KEY.");
   }
 
-  const transporter = nodemailer.createTransport({
+  const nodemailer = await import("nodemailer");
+  const transporter = nodemailer.default.createTransport({
     service: "gmail",
     auth: {
       user: process.env.SMTP_EMAIL,
