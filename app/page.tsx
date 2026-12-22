@@ -211,21 +211,13 @@ export default function DashboardPage() {
 
   const fetchUserProfile = async () => {
     try {
-      const visitorId = await getDeviceFingerprint();
-      const ssoLoggedKey = "mm_sso_fp_logged";
-      const shouldRecordSso = typeof window !== "undefined" && !sessionStorage.getItem(ssoLoggedKey);
-      const params = new URLSearchParams({
-        visitorId,
-        ...(shouldRecordSso ? { recordSso: "1" } : {}),
-      });
-      const res = await fetch(`/api/auth/me?${params.toString()}`);
+      const res = await fetch("/api/auth/me", { cache: "no-store", credentials: "include" });
       if (res.ok) {
         const data = await res.json();
-        if (data?.user?.authProvider === "clerk") {
+        if (data?.user) {
           sessionStorage.setItem("mm_tab_active", "1");
-          if (shouldRecordSso) sessionStorage.setItem(ssoLoggedKey, "1");
+          setUser(data.user);
         }
-        setUser(data.user);
       }
     } catch (error) {
       console.error("Error fetching profile:", error);
