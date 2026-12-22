@@ -27,10 +27,22 @@ export async function GET(req: Request) {
   const rawMembers = await User.find({
     $or: [{ workspaceId: session.workspaceId }, { _id: session.workspaceId }],
   })
-    .select("name email role isVerified verificationToken createdAt")
+    .select("name email role isVerified verificationToken verificationTokenExpiry createdAt")
     .sort({ createdAt: 1 });
 
-  const members = rawMembers.map((m) => ({
+  const members = await Promise.all(
+    rawMembers.map(async (m) => {
+      if (
+        m.isVerified === false &&
+        (!m.verificationToken ||
+          !m.verificationTokenExpiry ||
+          new Date() > new Date(m.verificationTokenExpiry))
+      ) {
+        m.verificationToken = crypto.randomBytes(32).toString("hex");
+        m.verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        await m.save();
+      }
+      return {
     _id: m._id,
     name: m.name,
     email: m.email,
@@ -40,7 +52,9 @@ export async function GET(req: Request) {
       m.isVerified === false && m.verificationToken
         ? `${baseUrl}/verify-email?token=${m.verificationToken}&invite=1&email=${encodeURIComponent(m.email)}`
         : undefined,
-  }));
+      };
+    })
+  );
 
   return NextResponse.json({ members, currentRole: session.role }, { status: 200 });
 }

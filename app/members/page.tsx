@@ -524,7 +524,26 @@ export default function MembersPage() {
                         </>
                       )}
                     </div>
-                    <p className="text-xs text-stone-500">{m.email}</p>
+                    {m.isVerified === false && m.inviteLink ? (
+                      <button
+                        type="button"
+                        title="Click to copy invite setup link"
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          try {
+                            await navigator.clipboard.writeText(m.inviteLink!);
+                            showToast(`📋 Invite link copied for ${m.email}!`);
+                          } catch {
+                            showToast(m.inviteLink!);
+                          }
+                        }}
+                        className="text-xs text-teal-700 hover:text-teal-900 underline decoration-dotted font-medium cursor-pointer text-left"
+                      >
+                        {m.email} (click to copy invite link)
+                      </button>
+                    ) : (
+                      <p className="text-xs text-stone-500">{m.email}</p>
+                    )}
                   </div>
                 </div>
 
