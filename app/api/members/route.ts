@@ -103,11 +103,17 @@ export async function POST(req: Request) {
   const baseUrl = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
   const inviteLink = `${baseUrl}/verify-email?token=${verificationToken}&invite=1&email=${encodeURIComponent(cleanEmail)}`;
 
-  await sendMemberInviteEmail(cleanEmail, name.trim(), role, verificationToken, baseUrl);
+  let emailSent = true;
+  try {
+    await sendMemberInviteEmail(cleanEmail, name.trim(), role, verificationToken, baseUrl);
+  } catch (mailErr) {
+    emailSent = false;
+    console.warn("Invite email skipped on Workers:", mailErr);
+  }
 
   return NextResponse.json(
     {
-      message: `Invitation email sent to ${cleanEmail} (valid for 10 minutes)!`,
+      message: emailSent ? `Invitation email sent to ${cleanEmail} (valid for 10 minutes)!` : `Member added! Email delivery is currently paused—share the invite link below with ${cleanEmail}.`,
       inviteLink,
       member: {
         _id: member._id,
