@@ -1,5 +1,6 @@
 "use client";
 import SidebarPieChart from "@/components/SidebarPieChart";
+import CsvImportModal from "@/components/CsvImportModal";
 import AiExpenseChatbot from "@/components/AiExpenseChatbot";
 import VoiceTransactionButton, { VoiceExtractedData } from "@/components/VoiceTransactionButton";
 import { useState, useEffect, useRef } from "react";
@@ -162,6 +163,7 @@ export default function DashboardPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -952,6 +954,15 @@ export default function DashboardPage() {
                 >
                   ⬇ Download CSV
                 </button>
+                {user && user.role !== "guest" && (
+                  <button
+                    type="button"
+                    onClick={() => setCsvImportOpen(true)}
+                    className="w-full py-2 bg-stone-800 hover:bg-stone-900 text-white text-xs font-semibold rounded-xl shadow-xs transition cursor-pointer"
+                  >
+                    📤 Import CSV
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -2062,6 +2073,16 @@ export default function DashboardPage() {
         </main>
       </div>
       <AiExpenseChatbot darkMode={darkMode} onTransactionAdded={fetchTransactions} />
+      <CsvImportModal
+        isOpen={csvImportOpen}
+        onClose={() => setCsvImportOpen(false)}
+        existingTransactions={transactions}
+        onImportSuccess={() => {
+          fetchTransactions();
+          fetchCategories();
+        }}
+        darkMode={darkMode}
+      />
     </div>
   );
 }
