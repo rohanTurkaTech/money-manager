@@ -135,7 +135,7 @@ export default function RegisterPage() {
           </label>
           <input
             ref={nameRef}
-            autoFocus
+            
             type="text"
             placeholder="Rahul"
             className={

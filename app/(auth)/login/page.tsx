@@ -111,7 +111,7 @@ function LoginFormContent() {
           </label>
           <input
             ref={emailRef}
-            autoFocus
+            
             type="email"
             placeholder="rahul@gmail.com"
             className={
