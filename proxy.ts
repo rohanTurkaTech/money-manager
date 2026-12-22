@@ -26,58 +26,30 @@ const hasClerkKeys = Boolean(
 function legacyProxy(request: NextRequest) {
   const token = request.cookies.get("token")?.value;
   const { pathname } = request.nextUrl;
+  const isRscOrApi = pathname.startsWith("/api") || request.headers.has("rsc") || request.nextUrl.searchParams.has("_rsc");
 
-  if (!token && !isPublicPath(pathname)) {
+  if (!token && !isPublicPath(pathname) && !isRscOrApi) {
     return NextResponse.redirect(new URL("/login", request.url));
-  }
-
-  if (
-    token &&
-    (pathname === "/login" ||
-      pathname === "/register" ||
-      pathname.startsWith("/verify-email"))
-  ) {
-    const res = NextResponse.next();
-    res.cookies.set("token", "", {
-      httpOnly: true,
-      path: "/",
-      maxAge: 0,
-    });
-    return res;
   }
 
   return NextResponse.next();
 }
 
 const clerkHandler = clerkMiddleware(async (auth, request) => {
-  if (request.nextUrl.pathname.startsWith("/api/auth")) return NextResponse.next();
-  const token = request.cookies.get("token")?.value;
   const { pathname, searchParams } = request.nextUrl;
+  if (pathname.startsWith("/api/auth")) return NextResponse.next();
+
+  const token = request.cookies.get("token")?.value;
   const { userId } = await auth();
 
-  // Allow Clerk handshake / OAuth callback query params to complete without premature redirect
+  const isRscOrApi = pathname.startsWith("/api") || request.headers.has("rsc") || searchParams.has("_rsc");
   const isClerkHandshake =
     searchParams.has("__clerk_db_jwt") ||
     searchParams.has("__clerk_handshake") ||
     searchParams.has("__clerk_status");
 
-  if (!userId && !token && !isPublicPath(pathname) && !isClerkHandshake) {
+  if (!userId && !token && !isPublicPath(pathname) && !isClerkHandshake && !isRscOrApi) {
     return NextResponse.redirect(new URL("/login", request.url));
-  }
-
-  if (
-    token &&
-    (pathname === "/login" ||
-      pathname === "/register" ||
-      pathname.startsWith("/verify-email"))
-  ) {
-    const res = NextResponse.next();
-    res.cookies.set("token", "", {
-      httpOnly: true,
-      path: "/",
-      maxAge: 0,
-    });
-    return res;
   }
 
   return NextResponse.next();
