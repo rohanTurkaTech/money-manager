@@ -4,6 +4,7 @@ import { TransactionModel } from "@/models/Transaction";
 import AuditLog from "@/models/AuditLog";
 import { getAuthSession } from "@/lib/auth";
 import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
+import { retrieveRelevantContext } from "@/lib/rag";
 
 function getIstDateInfo(offsetDays = 0): { iso: string; weekday: string } {
   const now = new Date();
@@ -27,11 +28,11 @@ async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise
       },
       body: JSON.stringify({
         model: "gpt-4o-mini-tts",
-        voice: "nova",
-        speed: 1.08,
+        voice: "coral",
+        speed: 1.04,
         input: text,
         instructions:
-          "Speak in a light, youthful, energetic young Indian girl voice (around 19-20 years old) with a naturally higher, sweet, cheerful vocal tone—not a mature woman. Keep the speech fluid, smooth, and effortless with natural Indian Hindi/Hinglish pronunciation and zero awkward pauses.",
+          "Speak in a warm, bright, expressive young Indian female voice with crisp, natural Hindi, Hinglish, and Indian English pronunciation. Sound genuinely helpful, friendly, and conversational—like a smart personal assistant—with smooth phrasing and natural warmth.",
       }),
     });
     if (!res.ok) return "";
@@ -149,8 +150,22 @@ export async function POST(req: Request) {
     const monthExpense = sumBy((t) => t.type === "expense" && txDateStr(t).startsWith(currentMonthPrefix));
     const monthIncome = sumBy((t) => t.type === "income" && txDateStr(t).startsWith(currentMonthPrefix));
 
+    const ragResult = await retrieveRelevantContext({
+      workspaceId: session.workspaceId,
+      role: session.role,
+      query: transcript,
+      apiKey,
+      topK: 6,
+      minScore: 0.2,
+    });
+
+    const ragSummary =
+      ragResult.chunks.length > 0
+        ? ragResult.chunks.map((c, idx) => `[RAG #${idx + 1} | score=${c.score}] ${c.content}`).join("\n")
+        : "None";
+
     const recentSummary = allTx
-      .slice(0, 45)
+      .slice(0, 20)
       .map(
         (t, idx) =>
           `${idx + 1}. id="${t._id}" | ${t.type} | "${t.title}" | ₹${t.amount} | cat="${t.category}" | sub="${t.subCategory || ""}" | mode="${t.paymentMode}" | date="${txDateStr(t)}" | by="${t.createdByName || "Unknown"}" (ownerId="${t.createdById || ""}")`
@@ -187,6 +202,9 @@ PRE-COMPUTED EXACT WORKSPACE TOTALS (Use these exact numbers for Q&A):
 - Today (${today.iso}): Expense = ₹${todayExpense} | Income = ₹${todayIncome}
 - Yesterday (${yesterday.iso}): Expense = ₹${yesterdayExpense} | Income = ₹${yesterdayIncome}
 - This Month (${currentMonthPrefix}): Expense = ₹${monthExpense} | Income = ₹${monthIncome}
+
+Retrieved Semantic Context (Vector Search Top Matches — prioritize for Q&A):
+${ragSummary}
 
 Recent Database Entries (Item #1 is newest):
 ${recentSummary || "None"}

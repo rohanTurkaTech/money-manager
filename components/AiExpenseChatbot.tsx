@@ -22,6 +22,29 @@ export default function AiExpenseChatbot({
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const speakReply = async (replyText: string) => {
+    if (!voiceEnabled || !replyText.trim()) return;
+    try {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      const res = await fetch("/api/voice-entry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ speakOnly: replyText.slice(0, 450) }),
+      });
+      const json = await res.json();
+      if (json?.audioBase64) {
+        const audio = new Audio(json.audioBase64);
+        audioRef.current = audio;
+        audio.play().catch(() => {});
+      }
+    } catch {}
+  };
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
@@ -80,7 +103,9 @@ export default function AiExpenseChatbot({
         setMessages((prev) => [...prev, { id: `${Date.now()}-err`, sender: "ai", text: `⚠️ ${data.error || "Something went wrong."}` }]);
         return;
       }
-      setMessages((prev) => [...prev, { id: `${Date.now()}-ai`, sender: "ai", text: data.reply || "Done!" }]);
+      const replyText = data.reply || "Done!";
+      setMessages((prev) => [...prev, { id: `${Date.now()}-ai`, sender: "ai", text: replyText }]);
+      speakReply(replyText);
       if (data.created) onTransactionAdded();
       if (data.navigateTo) setTimeout(() => router.push(data.navigateTo), 700);
     } catch {
@@ -107,9 +132,26 @@ export default function AiExpenseChatbot({
                 <p className="text-[10px] text-teal-100 mt-0.5">Opt/Alt+K or Cmd/Ctrl+K • Esc to close</p>
               </div>
             </div>
-            <button type="button" onClick={() => setOpen(false)} className="text-xs font-bold px-2 py-1 rounded-lg hover:bg-teal-800 cursor-pointer">
-              ✕
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                title={voiceEnabled ? "Mute AI voice replies" : "Unmute AI voice replies"}
+                onClick={() => {
+                  const next = !voiceEnabled;
+                  setVoiceEnabled(next);
+                  if (!next && audioRef.current) {
+                    audioRef.current.pause();
+                    audioRef.current = null;
+                  }
+                }}
+                className="text-xs font-semibold px-2 py-1 rounded-lg bg-teal-800/70 hover:bg-teal-800 cursor-pointer"
+              >
+                {voiceEnabled ? "🔊" : "🔇"}
+              </button>
+              <button type="button" onClick={() => setOpen(false)} className="text-xs font-bold px-2 py-1 rounded-lg hover:bg-teal-800 cursor-pointer">
+                ✕
+              </button>
+            </div>
           </div>
 
           <div className="p-3.5 h-72 overflow-y-auto space-y-2.5 text-xs">
