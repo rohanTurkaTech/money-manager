@@ -1,20 +1,24 @@
-import { clerkClient } from "@clerk/nextjs/server";
-
 export function isClerkConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY
-  );
+  return Boolean(process.env.CLERK_SECRET_KEY);
+}
+
+function clerkHeaders(): Record<string, string> {
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${process.env.CLERK_SECRET_KEY}`,
+  };
 }
 
 export async function findClerkUserByEmail(email: string) {
   if (!isClerkConfigured() || !email) return null;
   try {
-    const client = await clerkClient();
-    const list = await client.users.getUserList({
-      emailAddress: [email.toLowerCase().trim()],
-      limit: 1,
-    });
-    return list.data?.[0] || null;
+    const res = await fetch(
+      `https://clerk.com{encodeURIComponent(email.toLowerCase().trim())}&limit=1`,
+      { headers: clerkHeaders() }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return Array.isArray(data) ? data[0] || null : null;
   } catch {
     return null;
   }
@@ -29,39 +33,46 @@ export async function ensureClerkUser(params: {
 }) {
   if (!isClerkConfigured()) return null;
   try {
-    const client = await clerkClient();
     const cleanEmail = params.email.toLowerCase().trim();
     const existing = await findClerkUserByEmail(cleanEmail);
 
     if (existing) {
-      await client.users.updateUserMetadata(existing.id, {
-        publicMetadata: {
-          role: params.role,
-          workspaceId: params.workspaceId,
-        },
+      await fetch(`https://clerk.com{existing.id}/metadata`, {
+        method: "PATCH",
+        headers: clerkHeaders(),
+        body: JSON.stringify({
+          public_metadata: {
+            role: params.role,
+            workspaceId: params.workspaceId,
+          },
+        }),
       });
       return existing;
     }
 
     const parts = params.name.trim().split(/\s+/);
-    const firstName = parts[0] || cleanEmail.split("@")[0];
-    const lastName = parts.slice(1).join(" ") || undefined;
+    const first_name = parts[0] || cleanEmail.split("@")[0];
+    const last_name = parts.slice(1).join(" ") || undefined;
 
-    const created = await client.users.createUser({
-      emailAddress: [cleanEmail],
-      firstName,
-      lastName,
-      password: params.password || undefined,
-      skipPasswordChecks: true,
-      skipPasswordRequirement: !params.password,
-      publicMetadata: {
-        role: params.role,
-        workspaceId: params.workspaceId,
-      },
+    const createRes = await fetch("https://clerk.com", {
+      method: "POST",
+      headers: clerkHeaders(),
+      body: JSON.stringify({
+        email_address: [cleanEmail],
+        first_name,
+        last_name,
+        password: params.password || undefined,
+        skip_password_checks: true,
+        skip_password_requirement: !params.password,
+        public_metadata: {
+          role: params.role,
+          workspaceId: params.workspaceId,
+        },
+      }),
     });
-    return created;
-  } catch (err) {
-    console.warn("ensureClerkUser warning:", err);
+    if (!createRes.ok) return null;
+    return await createRes.json();
+  } catch {
     return null;
   }
 }
@@ -69,21 +80,22 @@ export async function ensureClerkUser(params: {
 export async function updateClerkUserRole(clerkId: string | undefined, role: string, workspaceId: string) {
   if (!isClerkConfigured() || !clerkId) return;
   try {
-    const client = await clerkClient();
-    await client.users.updateUserMetadata(clerkId, {
-      publicMetadata: { role, workspaceId },
+    await fetch(`https://clerk.com{clerkId}/metadata`, {
+      method: "PATCH",
+      headers: clerkHeaders(),
+      body: JSON.stringify({
+        public_metadata: { role, workspaceId },
+      }),
     });
-  } catch (err) {
-    console.warn("updateClerkUserRole warning:", err);
-  }
+  } catch {}
 }
 
 export async function banClerkUser(clerkId: string | undefined) {
   if (!isClerkConfigured() || !clerkId) return;
   try {
-    const client = await clerkClient();
-    await client.users.banUser(clerkId);
-  } catch (err) {
-    console.warn("banClerkUser warning:", err);
-  }
+    await fetch(`https://clerk.com{clerkId}/ban`, {
+      method: "POST",
+      headers: clerkHeaders(),
+    });
+  } catch {}
 }
