@@ -28,11 +28,10 @@ async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise
       },
       body: JSON.stringify({
         model: "gpt-4o-mini-tts",
-        voice: "coral",
-        speed: 1.04,
+        voice: "nova",
+        speed: 1.0,
         input: text,
-        instructions:
-          "Speak in a warm, bright, expressive young Indian female voice with crisp, natural Hindi, Hinglish, and Indian English pronunciation. Sound genuinely helpful, friendly, and conversational—like a smart personal assistant—with smooth phrasing and natural warmth.",
+        instructions: "Speak clearly, naturally, and politely in standard Indian English and Hindi.",
       }),
     });
     if (!res.ok) return "";
