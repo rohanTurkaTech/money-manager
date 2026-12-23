@@ -198,6 +198,23 @@ export default function DashboardPage() {
     if (savedTheme === "dark") setDarkMode(true);
   }, []);
 
+  useEffect(() => {
+    const onImportShortcut = (e: KeyboardEvent) => {
+      if (e.altKey && (e.code === "KeyU" || e.key.toLowerCase() === "u" || e.key === "¨")) {
+        if (user && user.role !== "guest") {
+          e.preventDefault();
+          e.stopPropagation();
+          setCsvImportOpen((prev) => !prev);
+        }
+      } else if (e.key === "Escape" && csvImportOpen) {
+        e.preventDefault();
+        setCsvImportOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onImportShortcut, true);
+    return () => window.removeEventListener("keydown", onImportShortcut, true);
+  }, [user, csvImportOpen]);
+
   const toggleDarkMode = () => {
     setDarkMode((prev) => {
       const next = !prev;
@@ -970,9 +987,13 @@ export default function DashboardPage() {
                   <button
                     type="button"
                     onClick={() => setCsvImportOpen(true)}
-                    className="w-full py-2 bg-stone-800 hover:bg-stone-900 text-white text-xs font-semibold rounded-xl shadow-xs transition cursor-pointer"
+                    title="Shortcut: Alt+U (Windows) or Option+U (Mac)"
+                    className="w-full py-2 px-3 bg-stone-800 hover:bg-stone-900 text-white text-xs font-semibold rounded-xl shadow-xs transition flex items-center justify-between cursor-pointer"
                   >
-                    📤 Import CSV
+                    <span>📤 Import CSV</span>
+                    <kbd className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-stone-700 text-stone-200 border border-stone-600">
+                      Opt/Alt+U
+                    </kbd>
                   </button>
                 )}
               </div>
