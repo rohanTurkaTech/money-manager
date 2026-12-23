@@ -220,7 +220,7 @@ export default function AuditLogsPage() {
                     )}
 
                     <p className="text-xs text-stone-500">
-                      By <strong className="text-stone-700">{log.actorName}</strong> ({log.actorRole}){log.visitorId ? ` • Device: ${log.visitorId.slice(0, 12)}...` : ""}{log.workspaceLabel ? ` • Workspace: ${log.workspaceLabel}` : ""}
+                      By <strong className="text-stone-700">{log.actorName}</strong> ({log.actorRole}){log.visitorId && log.visitorId !== "unavailable" ? ` • Device: ${log.visitorId.slice(0, 14)}` : ""}{log.workspaceLabel ? ` • Workspace: ${log.workspaceLabel}` : ""}
                     </p>
                   </div>
 
