@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
-import { sendOtpEmail } from "@/lib/ses";
+import { sendOtpEmail } from "@/lib/email";
 
 export async function POST(req: Request) {
  try {

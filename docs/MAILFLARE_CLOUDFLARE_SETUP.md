@@ -1,20 +1,28 @@
-# Mailflare & Cloudflare DNS Setup for `turka.tech` (TT-83)
+# Mailflare & Cloudflare Integration Guide (`noreply@turka.tech`)
 
-## 1. Why Mailflare Instead of Gmail TCP SMTP?
-Cloudflare Workers do not allow outbound raw TCP connections (ports 465/587) required by standard `nodemailer` SMTP. `lib/email.ts` now sends transactional emails (account verification, workspace member invites, and password reset OTPs) via **Mailflare's HTTPS API** using `fetch()`, with automatic Gmail SMTP fallback in local development when Mailflare keys are absent.
+## 1. Mailflare Capabilities & Cloudflare Workers Requirements
+- **Why HTTPS API Instead of SMTP:** Cloudflare Workers block raw outbound TCP sockets (ports `25`, `465`, `587`). Mailflare delivers transactional emails over HTTPS (`fetch()`), making it natively compatible with Cloudflare Workers edge isolates.
+- **Unified Sender Identity:** All transactional emails—account verification (`sendVerificationEmail`), workspace member invites (`sendMemberInviteEmail`), and password reset OTPs (`sendOtpEmail`)—are unified in `lib/email.ts` and sent from **`Money Manager <noreply@turka.tech>`**.
 
-## 2. Cloudflare DNS Records for `turka.tech`
-In **Cloudflare Dashboard → `turka.tech` → DNS → Records**, configure the records provided by Mailflare (set Proxy status to **DNS Only / Grey Cloud** for all email records):
+---
 
-| Type | Name | Content / Value | TTL | Proxy |
-| :--- | :--- | :--- | :--- | :--- |
-| `TXT` (SPF) | `@` (or `turka.tech`) | `v=spf1 include:_spf.mailflare.io ~all` *(replace with exact Mailflare SPF string)* | Auto | DNS Only |
-| `TXT` / `CNAME` (DKIM) | `mailflare._domainkey` *(or selector from Mailflare)* | `<DKIM public key / CNAME target from Mailflare dashboard>` | Auto | DNS Only |
-| `TXT` (DMARC) | `_dmarc` | `v=DMARC1; p=quarantine; rua=mailto:dmarc@turka.tech; pct=100` | Auto | DNS Only |
-| `MX` *(Optional Inbound)* | `@` | `<Mailflare MX target if inbound routing is enabled>` | Auto | DNS Only |
+## 2. Cloudflare DNS & Custom Domain Configuration (`turka.tech`)
+In **Cloudflare Dashboard → `turka.tech` → DNS → Records**, add the Mailflare verification records with **Proxy status = DNS Only (Grey Cloud)**:
+
+| Record Type | Host / Name | Value / Target | Proxy |
+| :--- | :--- | :--- | :--- |
+| `TXT` (SPF) | `@` (`turka.tech`) | `v=spf1 include:_spf.mailflare.io ~all` *(use exact SPF value from Mailflare)* | DNS Only |
+| `CNAME` / `TXT` (DKIM) | `mailflare._domainkey` | `<DKIM target/key provided by Mailflare>` | DNS Only |
+| `TXT` (DMARC) | `_dmarc` | `v=DMARC1; p=quarantine; rua=mailto:dmarc@turka.tech; pct=100` | DNS Only |
+
+### Custom Domain & Google SSO (Clerk)
+- Attach your custom domain (e.g., `money-manager.turka.tech`) under **Cloudflare Workers → `money-manager` → Settings → Domains & Routes**.
+- Once Clerk Production keys (`pk_live_...` & `sk_live_...`) are configured for the custom domain, **Continue with Google** automatically enables on the live custom domain (`components/ClerkGoogleButton.tsx`).
+
+---
 
 ## 3. Environment Variables & Cloudflare Secrets
-Add these variables to `.env` locally and via `wrangler secret put` in Cloudflare Workers:
+Add the Mailflare credentials to `.env` (and remove legacy `SMTP_EMAIL` / `SMTP_PASS` so `noreply@turka.tech` is used everywhere):
 
 ```env
 MAILFLARE_API_URL=https://mailflare.io
@@ -23,16 +31,34 @@ MAILFLARE_FROM_EMAIL=noreply@turka.tech
 MAILFLARE_FROM_NAME=Money Manager
 ```
 
-To push secrets to Cloudflare Workers:
+Push the secrets to Cloudflare Workers and remove old personal Gmail secrets:
 ```bash
+export CLOUDFLARE_API_TOKEN=\$(grep '^CLOUDFLARE_API_TOKEN=' .env | cut -d '=' -f2-)
 bunx wrangler secret put MAILFLARE_API_URL
 bunx wrangler secret put MAILFLARE_API_KEY
-bunx wrangler secret put MAILFLARE_FROM_EMAIL
+bunx wrangler secret delete SMTP_EMAIL --force
+bunx wrangler secret delete SMTP_PASS --force
 ```
 
 ---
 
-## Final Production Decision (`workers.dev` Temp Domain)
-- **Active Deployment URL:** `https://workers.dev`
-- **DNS Decision:** Per team lead confirmation, `turka.tech` authoritative nameservers remain at the existing registrar (no zone transfer required).
-- **Email Transport:** Application routes transactional emails via configured HTTPS Mailflare relay (`MAILFLARE_API_URL` / `MAILFLARE_API_KEY`) when provisioned, with automatic fallback transport configured via environment secrets.
+## 4. End-to-End Verification & Deployment
+1. **CLI Smoke Test (`noreply@turka.tech`):**
+   ```bash
+   bun run scripts/test-mailflare.ts your-email@domain.com
+   ```
+2. **Application Flows:**
+   - **Registration (`/register`):** Creates user in Clerk + MongoDB and sends verification link from `noreply@turka.tech`.
+   - **Team Member Invite (`/members`):** Sends invite setup email from `noreply@turka.tech`.
+   - **Forgot Password (`/forgot-password`):** Sends 6-digit OTP email from `noreply@turka.tech`.
+3. **Deploy & Push:**
+   ```bash
+   bun run cf:deploy && git add -A && git commit -m "feat: unify outbound emails on Mailflare noreply@turka.tech" && git push origin main
+   ```
+
+---
+
+## 5. Troubleshooting
+- **`Mailflare API error (401/403)`:** Verify `MAILFLARE_API_KEY` matches your active Mailflare project key and `turka.tech` domain status is **Verified** in Mailflare.
+- **Emails landing in Spam:** Confirm SPF (`TXT @`), DKIM (`mailflare._domainkey`), and DMARC (`_dmarc`) records are set to **DNS Only (Grey Cloud)** in Cloudflare DNS.
+- **Google SSO button hidden:** Ensure the custom domain is bound to Clerk Production keys (`pk_live_...`), as Clerk dev keys (`pk_test_...`) only permit `localhost`.
