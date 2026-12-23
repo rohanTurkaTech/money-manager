@@ -9,6 +9,7 @@ const PUBLIC_PREFIXES = [
   "/sign-up",
   "/sso-callback",
   "/verify-email",
+  "/verify-otp",
   "/forgot-password",
   "/reset-password",
 ];
