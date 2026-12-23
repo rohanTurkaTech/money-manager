@@ -118,16 +118,20 @@ export async function POST(req: Request) {
   const inviteLink = `${baseUrl}/verify-email?token=${verificationToken}&invite=1&email=${encodeURIComponent(cleanEmail)}`;
 
   let emailSent = true;
+  let mailErrorReason = "";
   try {
     await sendMemberInviteEmail(cleanEmail, name.trim(), role, verificationToken, baseUrl);
-  } catch (mailErr) {
+  } catch (mailErr: any) {
     emailSent = false;
+    mailErrorReason = mailErr?.message || "unverified destination";
     console.warn("Invite email skipped on Workers:", mailErr);
   }
 
   return NextResponse.json(
     {
-      message: emailSent ? `Invitation email sent to ${cleanEmail} (valid for 10 minutes)!` : `Member added! Email delivery is currently paused—share the invite link below with ${cleanEmail}.`,
+      message: emailSent
+        ? `Invitation email sent to ${cleanEmail} from noreply@verify-staff.info!`
+        : `Member added! Share the invite link below with ${cleanEmail} (Email note: ${mailErrorReason}).`,
       inviteLink,
       member: {
         _id: member._id,
