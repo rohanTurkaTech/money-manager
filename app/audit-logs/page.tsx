@@ -9,6 +9,7 @@ interface LoggedInUserDevice {
   name: string;
   email: string;
   role: string;
+  workspaceLabel?: string;
   lastLoginVisitorId: string;
   knownDevicesCount: number;
   lastSeenAt: string;
@@ -23,6 +24,7 @@ interface LogItem {
   actorName: string;
   actorRole: string;
   visitorId?: string;
+  workspaceLabel?: string;
   createdAt: string;
 }
 
@@ -38,6 +40,7 @@ export default function AuditLogsPage() {
   const [logs, setLogs] = useState<LogItem[]>([]);
   const [loggedInUsers, setLoggedInUsers] = useState<LoggedInUserDevice[]>([]);
   const [currentRole, setCurrentRole] = useState<string>("");
+  const [isMasterAdmin, setIsMasterAdmin] = useState<boolean>(false);
   const [actionFilter, setActionFilter] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -70,6 +73,7 @@ export default function AuditLogsPage() {
           setLogs(data.logs || []);
           setLoggedInUsers(data.loggedInUsers || []);
           setCurrentRole(data.currentRole || "");
+          setIsMasterAdmin(Boolean(data.isMasterAdmin));
         }
       } finally {
         setLoading(false);
@@ -216,7 +220,7 @@ export default function AuditLogsPage() {
                     )}
 
                     <p className="text-xs text-stone-500">
-                      By <strong className="text-stone-700">{log.actorName}</strong> ({log.actorRole}){log.visitorId ? ` • Device: ${log.visitorId.slice(0, 12)}...` : ""}
+                      By <strong className="text-stone-700">{log.actorName}</strong> ({log.actorRole}){log.visitorId ? ` • Device: ${log.visitorId.slice(0, 12)}...` : ""}{log.workspaceLabel ? ` • Workspace: ${log.workspaceLabel}` : ""}
                     </p>
                   </div>
 
