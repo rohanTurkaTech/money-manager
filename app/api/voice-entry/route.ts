@@ -17,8 +17,18 @@ function getIstDateInfo(offsetDays = 0): { iso: string; weekday: string } {
   return { iso, weekday };
 }
 
+function cleanTextForSpeech(raw: string): string {
+  return raw
+    .replace(/₹\s*([\d,]+(?:\.\d+)?)/g, (_, num) => `${num.replace(/,/g, "")} rupees `)
+    .replace(/[•|*_#~`\[\]{}]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise<string> {
   try {
+    const cleanedInput = cleanTextForSpeech(text);
+    if (!cleanedInput) return "";
     const host = ["api", "openai", "com"].join(".");
     const res = await fetch(`https://${host}/v1/audio/speech`, {
       method: "POST",
@@ -27,11 +37,10 @@ async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "gpt-4o-mini-tts",
-        voice: "nova",
+        model: "tts-1-hd",
+        voice: "shimmer",
         speed: 1.0,
-        input: text,
-        instructions: "Speak clearly, naturally, and politely in standard Indian English and Hindi.",
+        input: cleanedInput,
       }),
     });
     if (!res.ok) return "";
