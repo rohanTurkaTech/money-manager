@@ -32,11 +32,12 @@ export async function GET(req: Request) {
           await dbUser.save();
         }
 
-        if (recordSso && session.clerkId) {
+        if (recordSso) {
+          const authLabel = session.clerkId ? "Clerk SSO sign-in" : "Active session device check";
           await AuditLog.create({
             workspaceId: session.workspaceId,
             action: "AUTH",
-            summary: `Clerk SSO sign-in (${isReturning ? "Returning device" : "New/unrecognized device"})`,
+            summary: `${authLabel} (${isReturning ? "Returning device" : "New/unrecognized device"})`,
             actorName: session.name,
             actorRole: session.role,
             visitorId: cleanVisitorId,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import AuditLog from "@/models/AuditLog";
+import User from "@/models/User";
 import { getAuthSession } from "@/lib/auth";
 
 export async function GET() {
@@ -17,11 +18,29 @@ export async function GET() {
     }
 
     await connectDB();
-    const logs = await AuditLog.find({ workspaceId: session.workspaceId })
-      .sort({ createdAt: -1 })
-      .limit(150);
+    const [logs, members] = await Promise.all([
+      AuditLog.find({ workspaceId: session.workspaceId })
+        .sort({ createdAt: -1 })
+        .limit(150),
+      User.find({
+        $or: [{ workspaceId: session.workspaceId }, { _id: session.workspaceId }],
+        isVerified: true,
+      })
+        .select("name email role lastLoginVisitorId knownVisitorIds updatedAt")
+        .sort({ updatedAt: -1 }),
+    ]);
 
-    return NextResponse.json({ logs, currentRole: session.role }, { status: 200 });
+    const loggedInUsers = members.map((m) => ({
+      id: m._id.toString(),
+      name: m.name,
+      email: m.email,
+      role: m.role || "admin",
+      lastLoginVisitorId: m.lastLoginVisitorId || "",
+      knownDevicesCount: Array.isArray(m.knownVisitorIds) ? m.knownVisitorIds.length : 0,
+      lastSeenAt: m.updatedAt,
+    }));
+
+    return NextResponse.json({ logs, loggedInUsers, currentRole: session.role }, { status: 200 });
   } catch (error) {
     console.error("GET AUDIT LOGS ERROR:", error);
     return NextResponse.json({ error: "Failed to fetch audit logs" }, { status: 500 });

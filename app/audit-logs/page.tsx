@@ -4,6 +4,16 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
+interface LoggedInUserDevice {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  lastLoginVisitorId: string;
+  knownDevicesCount: number;
+  lastSeenAt: string;
+}
+
 interface LogItem {
   _id: string;
   action: "CREATE" | "UPDATE" | "DELETE" | "AUTH";
@@ -26,6 +36,7 @@ const BADGE_STYLES: Record<string, string> = {
 export default function AuditLogsPage() {
   const router = useRouter();
   const [logs, setLogs] = useState<LogItem[]>([]);
+  const [loggedInUsers, setLoggedInUsers] = useState<LoggedInUserDevice[]>([]);
   const [currentRole, setCurrentRole] = useState<string>("");
   const [actionFilter, setActionFilter] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
@@ -57,6 +68,7 @@ export default function AuditLogsPage() {
         if (res.ok) {
           const data = await res.json();
           setLogs(data.logs || []);
+          setLoggedInUsers(data.loggedInUsers || []);
           setCurrentRole(data.currentRole || "");
         }
       } finally {
