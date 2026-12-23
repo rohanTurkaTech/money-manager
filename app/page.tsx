@@ -1944,7 +1944,7 @@ export default function DashboardPage() {
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto pr-1">
+                <div className="space-y-2.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto p-1">
                   {filteredTransactions.map((item, idx) => {
                     const displayDate = item.date || item.createdAt;
                     const formattedDate = displayDate
