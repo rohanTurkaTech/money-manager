@@ -17,18 +17,8 @@ function getIstDateInfo(offsetDays = 0): { iso: string; weekday: string } {
   return { iso, weekday };
 }
 
-function cleanTextForSpeech(raw: string): string {
-  return raw
-    .replace(/₹\s*([\d,]+(?:\.\d+)?)/g, (_, num) => `${num.replace(/,/g, "")} rupees `)
-    .replace(/[•|*_#~`\[\]{}]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise<string> {
   try {
-    const cleanedInput = cleanTextForSpeech(text);
-    if (!cleanedInput) return "";
     const host = ["api", "openai", "com"].join(".");
     const res = await fetch(`https://${host}/v1/audio/speech`, {
       method: "POST",
@@ -37,10 +27,12 @@ async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "tts-1-hd",
-        voice: "shimmer",
-        speed: 1.0,
-        input: cleanedInput,
+        model: "gpt-4o-mini-tts",
+        voice: "nova",
+        speed: 1.08,
+        input: text,
+        instructions:
+          "Speak in a light, youthful, energetic young Indian girl voice (around 19-20 years old) with a naturally higher, sweet, cheerful vocal tone—not a mature woman. Keep the speech fluid, smooth, and effortless with natural Indian Hindi/Hinglish pronunciation and zero awkward pauses.",
       }),
     });
     if (!res.ok) return "";
