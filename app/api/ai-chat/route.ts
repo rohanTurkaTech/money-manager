@@ -4,6 +4,7 @@ import { TransactionModel } from "@/models/Transaction";
 import AuditLog from "@/models/AuditLog";
 import { getAuthSession } from "@/lib/auth";
 import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
+import { retrieveRelevantContext } from "@/lib/rag";
 
 interface ParsedTxItem {
   type: "expense" | "income";
@@ -84,11 +85,27 @@ export async function POST(req: Request) {
       .map(([k, v]) => `${k}: ₹${v}`)
       .join(" | ");
 
+    const ragResult = await retrieveRelevantContext({
+      workspaceId: session.workspaceId,
+      role: session.role,
+      query: message,
+      apiKey,
+      topK: 8,
+      minScore: 0.2,
+    });
+
+    const retrievedContextBlock =
+      ragResult.chunks.length > 0
+        ? ragResult.chunks
+            .map((c, idx) => `[Source #${idx + 1} | score=${c.score} | ${c.sourceType}] ${c.content}`)
+            .join("\n")
+        : "No matching vector records found in this workspace.";
+
     const latestList = allTx
-      .slice(0, 45)
+      .slice(0, 15)
       .map(
         (t, idx) =>
-          `${idx + 1}. id="${t._id}" | title="${t.title}" | amount=${t.amount} | type=${t.type} | category="${t.category}" | subCategory="${t.subCategory || ""}" | mode="${t.paymentMode}" | date="${new Date(t.date).toISOString().split("T")[0]}" | by="${t.createdByName || "Unknown"}"`
+          `${idx + 1}. id="${t._id}" | title="${t.title}" | amount=${t.amount} | type=${t.type} | category="${t.category}" | date="${new Date(t.date).toISOString().split("T")[0]}"`
       )
       .join("\n");
 
@@ -121,7 +138,10 @@ Workspace Live Stats:
 - Balance: ₹${balance} | Total Income: ₹${totalIncome} | Total Expense: ₹${totalExpense} | Total Entries: ${allTx.length}
 - Category Breakdown: ${categoryBreakdown || "None"}
 
-Recent Database Entries (Item #1 is newest):
+Retrieved Semantic Context (Vector Search Top Matches — use these primary facts for Q&A, never invent numbers):
+${retrievedContextBlock}
+
+Latest 15 Entries (for quick edit/delete ID lookup):
 ${latestList || "None"}
 
 Expense Categories: ${expenseCategories}
@@ -504,6 +524,17 @@ INSTRUCTIONS:
           parsed.reply || "Hey! How can I help with your Money Manager workspace today?"
         ),
         created: false,
+        rag: {
+          retrievedCount: ragResult.chunks.length,
+          indexedCount: ragResult.indexedCount,
+          usedFallback: ragResult.usedFallback,
+          latencyMs: ragResult.latencyMs,
+          sources: ragResult.chunks.map((c) => ({
+            sourceType: c.sourceType,
+            sourceId: c.sourceId,
+            score: c.score,
+          })),
+        },
       },
       { status: 200 }
     );
