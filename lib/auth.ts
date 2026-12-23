@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { connectDB } from "@/lib/mongodb";
 import User, { UserRole } from "@/models/User";
+import { findClerkUserByEmail, isClerkConfigured, updateClerkUserRole } from "@/lib/clerk-sync";
 
 export interface AuthSession {
   userId: string;
@@ -15,17 +16,20 @@ export interface AuthSession {
 
 export async function getAuthSession(): Promise<AuthSession | null> {
   try {
-    // Prefer Clerk when both session types exist so a stale password cookie
-    // cannot override the Google identity or its invited workspace permissions.
-    if (process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY) {
+    if (isClerkConfigured()) {
       const authState = await auth();
       const clerkUserId = authState?.userId;
 
       if (clerkUserId) {
-        await connectDB();
-
         const client = await clerkClient();
         const clerkProfile = await client.users.getUser(clerkUserId);
+
+        // Immediately block banned or locked Clerk users
+        if (clerkProfile.banned || clerkProfile.locked) {
+          return null;
+        }
+
+        await connectDB();
         const primaryEmailRecord =
           clerkProfile.emailAddresses.find((entry) => entry.id === clerkProfile.primaryEmailAddressId) ||
           clerkProfile.emailAddresses[0];
@@ -37,11 +41,18 @@ export async function getAuthSession(): Promise<AuthSession | null> {
           dbUser = await User.findOne({ email: { $regex: `^${escapedEmail}$`, $options: "i" } });
         }
 
+        const metaRole = (clerkProfile.publicMetadata?.role as UserRole) || undefined;
+        const metaWorkspace = (clerkProfile.publicMetadata?.workspaceId as string) || undefined;
+
         if (dbUser) {
-          // Keep invited workspace and role; Google only verifies and links the existing account.
           dbUser.clerkId = clerkUserId;
           dbUser.isVerified = true;
-          if (!dbUser.workspaceId) dbUser.workspaceId = dbUser._id;
+          if (metaRole && ["admin", "manager", "employee", "guest"].includes(metaRole)) {
+            dbUser.role = metaRole;
+          }
+          if (!dbUser.workspaceId) {
+            dbUser.workspaceId = (metaWorkspace as any) || dbUser._id;
+          }
           await dbUser.save();
         } else if (primaryEmail) {
           const displayName =
@@ -54,16 +65,17 @@ export async function getAuthSession(): Promise<AuthSession | null> {
             name: displayName,
             email: primaryEmail,
             password: "",
-            role: "admin",
+            role: metaRole && ["admin", "manager", "employee", "guest"].includes(metaRole) ? metaRole : "admin",
             isVerified: true,
           });
-          dbUser.workspaceId = dbUser._id;
+          dbUser.workspaceId = (metaWorkspace as any) || dbUser._id;
           await dbUser.save();
         }
 
         if (dbUser) {
           const role: UserRole = dbUser.role || "admin";
           const workspaceId = (dbUser.workspaceId || dbUser._id).toString();
+          await updateClerkUserRole(clerkUserId, role, workspaceId);
           return {
             userId: dbUser._id.toString(),
             clerkId: clerkUserId,
@@ -76,17 +88,24 @@ export async function getAuthSession(): Promise<AuthSession | null> {
       }
     }
 
-    // Email/password session fallback.
+    // Email/password JWT session (also verified against Clerk ban status)
     const cookieStore = await cookies();
     const token = cookieStore.get("token")?.value;
     if (token) {
       const decoded = jwt.verify(token, process.env.JWT_SECRET!) as { userId: string };
       await connectDB();
 
-      const user = await User.findById(decoded.userId).select("name email role workspaceId");
+      const user = await User.findById(decoded.userId).select("name email role workspaceId clerkId");
       if (user) {
+        if (isClerkConfigured()) {
+          const clerkUser = await findClerkUserByEmail(user.email);
+          if (clerkUser && (clerkUser.banned || clerkUser.locked)) {
+            return null;
+          }
+        }
         return {
           userId: user._id.toString(),
+          clerkId: user.clerkId,
           role: user.role || "admin",
           workspaceId: (user.workspaceId || user._id).toString(),
           name: user.name,

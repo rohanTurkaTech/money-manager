@@ -5,6 +5,7 @@ import User from "@/models/User";
 import AuditLog from "@/models/AuditLog";
 import { isValidEmail, isStrongPassword, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
 import { hashPassword, isLegacyBcryptHash, verifyPassword } from "@/lib/password";
+import { ensureClerkUser, findClerkUserByEmail } from "@/lib/clerk-sync";
 
 export async function POST(req: Request) {
   try {
@@ -24,7 +25,15 @@ export async function POST(req: Request) {
     }
 
     await connectDB();
-    const user = await User.findOne({ email: email.toLowerCase().trim() });
+    const cleanEmail = email.toLowerCase().trim();
+    const clerkRecord = await findClerkUserByEmail(cleanEmail);
+    if (clerkRecord && (clerkRecord.banned || clerkRecord.locked)) {
+      return NextResponse.json(
+        { error: "This account has been banned or suspended by the administrator." },
+        { status: 403 }
+      );
+    }
+    const user = await User.findOne({ email: cleanEmail });
     if (!user) {
       return NextResponse.json(
         { error: "Account does not exist with this email. Please create a new workspace in Register." },
@@ -90,6 +99,17 @@ export async function POST(req: Request) {
       actorRole: user.role || "admin",
       visitorId: cleanVisitorId,
     });
+
+    const syncedClerk = await ensureClerkUser({
+      email: user.email,
+      name: user.name,
+      role: user.role || "admin",
+      workspaceId: (user.workspaceId || user._id).toString(),
+    });
+    if (syncedClerk && user.clerkId !== syncedClerk.id) {
+      user.clerkId = syncedClerk.id;
+      await user.save();
+    }
 
     const token = jwt.sign(
       { userId: user._id, role: user.role || "admin", workspaceId: user.workspaceId || user._id },

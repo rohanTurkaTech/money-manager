@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
 import { getAuthSession } from "@/lib/auth";
+import { banClerkUser, updateClerkUserRole } from "@/lib/clerk-sync";
 
 export async function PATCH(
   req: Request,
@@ -34,6 +35,7 @@ export async function PATCH(
 
   targetMember.role = role;
   await targetMember.save();
+  await updateClerkUserRole(targetMember.clerkId, role, (targetMember.workspaceId || targetMember._id).toString());
   return NextResponse.json({ member: targetMember }, { status: 200 });
 }
 
@@ -83,6 +85,7 @@ export async function DELETE(
     );
   }
 
+  await banClerkUser(targetMember.clerkId);
   await User.findByIdAndDelete(id);
   return NextResponse.json({ message: "Member removed" }, { status: 200 });
 }

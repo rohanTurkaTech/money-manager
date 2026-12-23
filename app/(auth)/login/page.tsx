@@ -1,7 +1,7 @@
 "use client";
 
 import ClerkGoogleButton from "@/components/ClerkGoogleButton";
-
+// import { useAuth } from "@clerk/nextjs";
 import { Suspense, useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";

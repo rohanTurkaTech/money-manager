@@ -6,6 +6,7 @@ import User from "@/models/User";
 import AuditLog from "@/models/AuditLog";
 import { isValidEmail, isValidName, isStrongPassword } from "@/lib/validators";
 import { sendVerificationEmail } from "@/lib/email";
+import { ensureClerkUser } from "@/lib/clerk-sync";
 import { hashPassword } from "@/lib/password";
 
 export async function POST(req: Request) {
@@ -62,6 +63,14 @@ export async function POST(req: Request) {
     });
 
     newUser.workspaceId = newUser._id;
+    const clerkCreated = await ensureClerkUser({
+      email: cleanEmail,
+      name: newUser.name,
+      password,
+      role: "admin",
+      workspaceId: newUser._id.toString(),
+    });
+    if (clerkCreated) newUser.clerkId = clerkCreated.id;
     await newUser.save();
 
     await AuditLog.create({
