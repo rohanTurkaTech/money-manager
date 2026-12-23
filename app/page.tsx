@@ -53,6 +53,7 @@ export default function DashboardPage() {
           if (data?.user?.authProvider === "clerk") {
             sessionStorage.setItem("mm_tab_active", "1");
             setUser(data.user);
+          try { sessionStorage.setItem("mm_cached_user", JSON.stringify(data.user)); } catch {}
           } else {
             fetch("/api/auth/logout", { method: "POST" }).finally(() => {
               window.location.replace("/login");
@@ -137,7 +138,15 @@ export default function DashboardPage() {
   };
   const todayStr = new Date().toISOString().split("T")[0];
 
-  const [user, setUser] = useState<UserProfile | null>(null);
+  const [user, setUser] = useState<UserProfile | null>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = sessionStorage.getItem("mm_cached_user");
+        if (cached) return JSON.parse(cached);
+      } catch {}
+    }
+    return null;
+  });
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categoryTree, setCategoryTree] = useState<DeepCategoryTree>(DEFAULT_CATEGORY_TREE);
 
@@ -219,6 +228,7 @@ export default function DashboardPage() {
         if (data?.user) {
           sessionStorage.setItem("mm_tab_active", "1");
           setUser(data.user);
+          try { sessionStorage.setItem("mm_cached_user", JSON.stringify(data.user)); } catch {}
         }
       }
     } catch (error) {
@@ -1209,7 +1219,11 @@ export default function DashboardPage() {
                   : "bg-[#FAF9F6] border-stone-200/80")
               }
             >
-              {!canAddOrEdit ? (
+              {!user ? (
+                <div className="py-10 text-center text-xs text-stone-400">
+                  Loading workspace permissions...
+                </div>
+              ) : !canAddOrEdit ? (
                 <div className="py-6 text-center space-y-2.5">
                   <div className="text-3xl">👀</div>
                   <h3 className="text-base font-bold">Read-Only Guest Access</h3>
