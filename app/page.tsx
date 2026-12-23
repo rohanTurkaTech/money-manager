@@ -222,13 +222,24 @@ export default function DashboardPage() {
 
   const fetchUserProfile = async () => {
     try {
-      const res = await fetch("/api/auth/me", { cache: "no-store", credentials: "include" });
+      const visitorId = await getDeviceFingerprint();
+      const alreadyLogged = typeof window !== "undefined" && sessionStorage.getItem("mm_fp_logged") === "1";
+      const qs = new URLSearchParams({
+        visitorId: visitorId || "",
+        recordSso: alreadyLogged ? "0" : "1",
+      });
+      const res = await fetch(`/api/auth/me?${qs.toString()}`, { cache: "no-store", credentials: "include" });
       if (res.ok) {
         const data = await res.json();
         if (data?.user) {
-          sessionStorage.setItem("mm_tab_active", "1");
+          if (typeof window !== "undefined") {
+            sessionStorage.setItem("mm_tab_active", "1");
+            if (!alreadyLogged && visitorId && visitorId !== "unavailable") {
+              sessionStorage.setItem("mm_fp_logged", "1");
+            }
+            try { sessionStorage.setItem("mm_cached_user", JSON.stringify(data.user)); } catch {}
+          }
           setUser(data.user);
-          try { sessionStorage.setItem("mm_cached_user", JSON.stringify(data.user)); } catch {}
         }
       }
     } catch (error) {
