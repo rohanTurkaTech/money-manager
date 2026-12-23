@@ -45,22 +45,8 @@ const STANDARD_PAYMENT_MODES = ["UPI", "Cash", "Card", "Bank", "Cheque"] as cons
 
 export default function DashboardPage() {
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (!sessionStorage.getItem("mm_tab_active")) {
-      fetch("/api/auth/me")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data?.user?.authProvider === "clerk") {
-            sessionStorage.setItem("mm_tab_active", "1");
-            setUser(data.user);
-          try { sessionStorage.setItem("mm_cached_user", JSON.stringify(data.user)); } catch {}
-          } else {
-            fetch("/api/auth/logout", { method: "POST" }).finally(() => {
-              window.location.replace("/login");
-            });
-          }
-        })
-        .catch(() => window.location.replace("/login"));
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem("mm_tab_active", "1");
     }
   }, []);
   const router = useRouter();
@@ -229,6 +215,11 @@ export default function DashboardPage() {
         recordSso: alreadyLogged ? "0" : "1",
       });
       const res = await fetch(`/api/auth/me?${qs.toString()}`, { cache: "no-store", credentials: "include" });
+      if (res.status === 401) {
+        try { sessionStorage.removeItem("mm_cached_user"); } catch {}
+        window.location.replace("/login");
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         if (data?.user) {
