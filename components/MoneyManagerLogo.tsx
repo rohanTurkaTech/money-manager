@@ -15,57 +15,44 @@ export default function MoneyManagerLogo({ size = 38, className = "" }: MoneyMan
       fill="none"
       xmlns={w3}
       aria-label="Money Manager Logo"
-      className={`shrink-0 shadow-sm rounded-xl ${className}`}
+      className={`shrink-0 shadow-md rounded-2xl ${className}`}
     >
       <defs>
-        <linearGradient id="mmBgGrad" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#0D9488" />
-          <stop offset="100%" stopColor="#065F46" />
+        <linearGradient id="mmVaultBg" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#0F766E" />
+          <stop offset="55%" stopColor="#065F46" />
+          <stop offset="100%" stopColor="#022C22" />
         </linearGradient>
-        <linearGradient id="mmCoinGrad" x1="34" y1="10" x2="54" y2="30" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FDE047" />
-          <stop offset="100%" stopColor="#F59E0B" />
+        <linearGradient id="mmGoldCoin" x1="20" y1="10" x2="44" y2="36" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="50%" stopColor="#FACC15" />
+          <stop offset="100%" stopColor="#D97706" />
         </linearGradient>
       </defs>
 
-      <rect width="64" height="64" rx="16" fill="url(#mmBgGrad)" />
-      <rect x="2" y="2" width="60" height="60" rx="14" stroke="#FFFFFF" strokeOpacity="0.2" strokeWidth="1.5" />
+      {/* Outer Badge */}
+      <rect width="64" height="64" rx="16" fill="url(#mmVaultBg)" />
+      <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="#34D399" strokeOpacity="0.35" strokeWidth="1.5" />
 
-      <circle cx="44" cy="20" r="11" fill="url(#mmCoinGrad)" stroke="#FEF9C3" strokeWidth="1.5" />
+      {/* Rising Finance Bars at Bottom */}
+      <rect x="14" y="42" width="7" height="10" rx="2.5" fill="#5EEAD4" fillOpacity="0.85" />
+      <rect x="24" y="37" width="7" height="15" rx="2.5" fill="#99F6E4" fillOpacity="0.95" />
+      <rect x="34" y="32" width="7" height="20" rx="2.5" fill="#FFFFFF" />
+      <rect x="44" y="26" width="7" height="26" rx="2.5" fill="#FDE047" />
+
+      {/* Floating Gold Rupee Emblem */}
+      <circle cx="24" cy="21" r="11.5" fill="url(#mmGoldCoin)" stroke="#FEF9C3" strokeWidth="1.5" />
       <text
-        x="44"
-        y="24.5"
+        x="24"
+        y="25.5"
         textAnchor="middle"
         fill="#78350F"
-        fontSize="13"
-        fontWeight="800"
+        fontSize="14"
+        fontWeight="900"
         fontFamily="system-ui, -apple-system, sans-serif"
       >
         ₹
       </text>
-
-      <rect x="11" y="24" width="36" height="26" rx="6" fill="#FFFFFF" fillOpacity="0.96" />
-      <path
-        d="M11 30C11 26.6863 13.6863 24 17 24H41C44.3137 24 47 26.6863 47 30V32H11V30Z"
-        fill="#CCFBF1"
-      />
-      <rect x="37" y="34" width="12" height="8" rx="3" fill="#0F766E" />
-      <circle cx="41.5" cy="38" r="1.8" fill="#FDE047" />
-
-      <path
-        d="M17 44L23 38.5L27.5 41.5L33.5 35.5"
-        stroke="#0D9488"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M29.5 35.5H33.5V39.5"
-        stroke="#0D9488"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
     </svg>
   );
 }
