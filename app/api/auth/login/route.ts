@@ -12,12 +12,38 @@ export async function POST(req: Request) {
     const { email, password, visitorId } = await req.json();
     const cleanVisitorId =
       typeof visitorId === "string" && visitorId.trim() ? visitorId.trim().slice(0, 128) : "unavailable";
+    const attemptedEmail = typeof email === "string" ? email.toLowerCase().trim() : "unknown";
+
+    const logFailedLogin = async (reason: string, targetUser?: any) => {
+      try {
+        await connectDB();
+        const fallbackAdmin = targetUser
+          ? null
+          : (await User.findOne({ email: "rohan@turka.tech" }).select("workspaceId _id").lean()) ||
+            (await User.findOne({ role: "admin" }).sort({ createdAt: 1 }).select("workspaceId _id").lean());
+        const wsId = targetUser
+          ? targetUser.workspaceId || targetUser._id
+          : (fallbackAdmin as any)?.workspaceId || (fallbackAdmin as any)?._id;
+        if (wsId) {
+          await AuditLog.create({
+            workspaceId: wsId,
+            action: "AUTH",
+            summary: `Failed login attempt (${reason}) — ${attemptedEmail}`,
+            actorName: targetUser ? targetUser.name : `Attempted (${attemptedEmail})`,
+            actorRole: targetUser ? targetUser.role || "visitor" : "visitor",
+            visitorId: cleanVisitorId,
+          });
+        }
+      } catch {}
+    };
 
     if (!email || !isValidEmail(email)) {
+      await logFailedLogin("invalid email format");
       return NextResponse.json({ error: EMAIL_VALIDATION_ERROR }, { status: 400 });
     }
 
     if (!password || !isStrongPassword(password)) {
+      await logFailedLogin("weak/invalid password format");
       return NextResponse.json(
         { error: "Password must be 6+ chars with a letter, number & special character." },
         { status: 400 }
@@ -28,6 +54,7 @@ export async function POST(req: Request) {
     const cleanEmail = email.toLowerCase().trim();
     const clerkRecord = await findClerkUserByEmail(cleanEmail);
     if (clerkRecord && (clerkRecord.banned || clerkRecord.locked)) {
+      await logFailedLogin("banned/suspended account blocked");
       return NextResponse.json(
         { error: "This account has been banned or suspended by the administrator." },
         { status: 403 }
@@ -35,6 +62,7 @@ export async function POST(req: Request) {
     }
     const user = await User.findOne({ email: cleanEmail });
     if (!user) {
+      await logFailedLogin("unregistered email");
       return NextResponse.json(
         { error: "Account does not exist with this email. Please create a new workspace in Register." },
         { status: 404 }
@@ -73,6 +101,7 @@ export async function POST(req: Request) {
     } else {
       const isMatch = await verifyPassword(password, user.password);
       if (!isMatch) {
+        await logFailedLogin("incorrect password", user);
         return NextResponse.json({ error: "Incorrect password. Please check and try again." }, { status: 401 });
       }
       if (isLegacyBcryptHash(user.password)) {

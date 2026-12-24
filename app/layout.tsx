@@ -1,6 +1,7 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import KeyboardShortcutsModal from "@/components/KeyboardShortcutsModal";
+import FingerprintTracker from "@/components/FingerprintTracker";
 import { Plus_Jakarta_Sans } from "next/font/google";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -28,6 +29,7 @@ export default function RootLayout({
       >
         {children}
         <KeyboardShortcutsModal />
+        <FingerprintTracker />
       </body>
     </html>
   );

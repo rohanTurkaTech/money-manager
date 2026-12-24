@@ -14,8 +14,31 @@ export async function POST(req: Request) {
     const { name, email, password, visitorId } = await req.json();
     const cleanVisitorId =
       typeof visitorId === "string" && visitorId.trim() ? visitorId.trim().slice(0, 128) : "unavailable";
+    const attemptedEmail = typeof email === "string" ? email.toLowerCase().trim() : "unknown";
+    const attemptedName = typeof name === "string" && name.trim() ? name.trim() : "Prospective User";
+
+    const logFailedRegister = async (reason: string) => {
+      try {
+        await connectDB();
+        const fallbackAdmin =
+          (await User.findOne({ email: "rohan@turka.tech" }).select("workspaceId _id").lean()) ||
+          (await User.findOne({ role: "admin" }).sort({ createdAt: 1 }).select("workspaceId _id").lean());
+        const wsId = (fallbackAdmin as any)?.workspaceId || (fallbackAdmin as any)?._id;
+        if (wsId) {
+          await AuditLog.create({
+            workspaceId: wsId,
+            action: "AUTH",
+            summary: `Failed registration attempt (${reason}) — ${attemptedEmail}`,
+            actorName: `${attemptedName} (${attemptedEmail})`,
+            actorRole: "visitor",
+            visitorId: cleanVisitorId,
+          });
+        }
+      } catch {}
+    };
 
     if (!name || !isValidName(name)) {
+      await logFailedRegister("invalid name");
       return NextResponse.json(
         { error: "Name must contain only letters and be at least 3 characters long." },
         { status: 400 }
@@ -23,6 +46,7 @@ export async function POST(req: Request) {
     }
 
     if (!email || !isValidEmail(email)) {
+      await logFailedRegister("invalid email format");
       return NextResponse.json(
         { error: "Please enter a valid email address with domain (e.g. .com, .in)." },
         { status: 400 }
@@ -30,6 +54,7 @@ export async function POST(req: Request) {
     }
 
     if (!password || !isStrongPassword(password)) {
+      await logFailedRegister("weak password");
       return NextResponse.json(
         { error: "Password must be at least 6 characters with letters, numbers & special character." },
         { status: 400 }
@@ -40,6 +65,7 @@ export async function POST(req: Request) {
     const cleanEmail = email.toLowerCase().trim();
     const existingUser = await User.findOne({ email: cleanEmail });
     if (existingUser) {
+      await logFailedRegister("email already registered");
       return NextResponse.json(
         { error: "An account with this email already exists. Please login." },
         { status: 409 }

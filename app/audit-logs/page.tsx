@@ -201,7 +201,12 @@ export default function AuditLogsPage() {
                       >
                         {log.action}
                       </span>
-                      <p className="text-sm font-semibold text-stone-800">{log.summary}</p>
+                      <p className={
+                        "text-sm font-semibold " +
+                        (log.summary.toLowerCase().includes("failed") || log.summary.toLowerCase().includes("blocked")
+                          ? "text-rose-700"
+                          : "text-stone-800")
+                      }>{log.summary}</p>
                     </div>
 
                     {log.action === "UPDATE" && (log.beforeData || log.afterData) && (
