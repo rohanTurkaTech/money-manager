@@ -14,6 +14,7 @@ export default function FingerprintTracker() {
     sessionStorage.setItem(visitKey, "1");
 
     let cancelled = false;
+    const timer = setTimeout(() => {
     getDeviceFingerprint()
       .then((visitorId) => {
         if (cancelled) return;
@@ -28,9 +29,11 @@ export default function FingerprintTracker() {
         });
       })
       .catch(() => {});
+    }, 1500);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [pathname]);
 

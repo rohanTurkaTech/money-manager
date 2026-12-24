@@ -38,7 +38,7 @@ function legacyProxy(request: NextRequest) {
 
 const clerkHandler = clerkMiddleware(async (auth, request) => {
   const { pathname, searchParams } = request.nextUrl;
-  if (pathname.startsWith("/api/auth")) return NextResponse.next();
+  if (pathname.startsWith("/api/")) return NextResponse.next();
   // OAuth callback and Clerk's sign-in/up continuation pages must stay reachable
   // while Clerk is still completing the browser session.
   if (isPublicPath(pathname)) return NextResponse.next();

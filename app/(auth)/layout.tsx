@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import MoneyManagerLogo from "@/components/MoneyManagerLogo";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -10,8 +11,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
     <div className="min-h-screen flex flex-col items-center justify-center bg-[#F3F4F1] p-4">
       <div className="w-full max-w-md bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-8 shadow-sm">
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-teal-700 text-stone-50 font-bold text-xl mb-3">
-            ₹
+          <div className="inline-flex justify-center mb-3">
+            <MoneyManagerLogo size={52} />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-stone-800">
             Money Manager

@@ -20,9 +20,12 @@ export async function connectDB() {
 
   global._mongooseConn = mongoose
     .connect(MONGODB_URI, {
-      serverSelectionTimeoutMS: 8000,
-      connectTimeoutMS: 8000,
-      maxPoolSize: 3,
+      serverSelectionTimeoutMS: 6000,
+      connectTimeoutMS: 6000,
+      socketTimeoutMS: 10000,
+      maxIdleTimeMS: 10000,
+      maxPoolSize: 2,
+      bufferCommands: false,
     })
     .catch((err) => {
       global._mongooseConn = undefined;

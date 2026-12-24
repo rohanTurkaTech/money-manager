@@ -1,4 +1,5 @@
 "use client";
+import MoneyManagerLogo from "@/components/MoneyManagerLogo";
 import SidebarPieChart from "@/components/SidebarPieChart";
 import CsvImportModal from "@/components/CsvImportModal";
 import AiExpenseChatbot from "@/components/AiExpenseChatbot";
@@ -734,9 +735,7 @@ export default function DashboardPage() {
             }
           >
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-teal-700 text-white font-bold text-lg flex items-center justify-center shadow-sm shrink-0">
-                ₹
-              </div>
+              <MoneyManagerLogo size={38} />
               {!sidebarCollapsed && (
                 <div>
                   <h1

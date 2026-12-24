@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
+function generateHexToken(): string {
+  const bytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 import jwt from "jsonwebtoken";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
@@ -73,7 +77,7 @@ export async function POST(req: Request) {
     }
 
     const hashedPassword = await hashPassword(password);
-    const verificationToken = crypto.randomBytes(32).toString("hex");
+    const verificationToken = generateHexToken();
     const verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
 
     const newUser = await User.create({
