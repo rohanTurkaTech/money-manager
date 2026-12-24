@@ -1,5 +1,6 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
+import KeyboardShortcutsModal from "@/components/KeyboardShortcutsModal";
 import { Plus_Jakarta_Sans } from "next/font/google";
 
 const jakarta = Plus_Jakarta_Sans({
@@ -26,6 +27,7 @@ export default function RootLayout({
         className={`${jakarta.className} bg-slate-50 text-slate-900 antialiased`}
       >
         {children}
+        <KeyboardShortcutsModal />
       </body>
     </html>
   );
