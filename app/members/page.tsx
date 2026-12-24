@@ -144,23 +144,8 @@ export default function MembersPage() {
           }
         },
       });
-      return;
-      setError("");
-      setSuccess("");
-      const res = await fetch(`/api/members/${memberId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: newRole }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        showToast(`Role updated to ${newRole.toUpperCase()}`);
-        fetchMembers();
-      } else {
-        setError(data.error || "Failed to update role");
-      }
     },
-    [showToast]
+    [members, showToast]
   );
 
   const handleRemoveMember = useCallback(
@@ -189,25 +174,8 @@ export default function MembersPage() {
           }
         },
       });
-      return;
-      if (deletingId) return;
-      setError("");
-      setSuccess("");
-      setDeletingId(member._id);
-      try {
-        const res = await fetch(`/api/members/${member._id}`, { method: "DELETE" });
-        const data = await res.json();
-        if (res.ok) {
-          showToast(`${member.name} deleted successfully`);
-          fetchMembers();
-        } else {
-          setError(data.error || "Failed to remove member");
-        }
-      } finally {
-        setDeletingId(null);
-      }
     },
-    [deletingId, showToast]
+    [showToast]
   );
 
   useEffect(() => {

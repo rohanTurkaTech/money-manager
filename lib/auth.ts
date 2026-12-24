@@ -45,15 +45,26 @@ export async function getAuthSession(): Promise<AuthSession | null> {
         const metaWorkspace = (clerkProfile.publicMetadata?.workspaceId as string) || undefined;
 
         if (dbUser) {
-          dbUser.clerkId = clerkUserId;
-          dbUser.isVerified = true;
+          let needsSave = false;
+          if (dbUser.clerkId !== clerkUserId) {
+            dbUser.clerkId = clerkUserId;
+            needsSave = true;
+          }
+          if (!dbUser.isVerified) {
+            dbUser.isVerified = true;
+            needsSave = true;
+          }
           if (metaRole && ["admin", "manager", "employee", "guest"].includes(metaRole)) {
-            dbUser.role = metaRole;
+            if (dbUser.role !== metaRole) {
+              dbUser.role = metaRole;
+              needsSave = true;
+            }
           }
           if (!dbUser.workspaceId) {
             dbUser.workspaceId = (metaWorkspace as any) || dbUser._id;
+            needsSave = true;
           }
-          await dbUser.save();
+          if (needsSave) await dbUser.save();
         } else if (primaryEmail) {
           const displayName =
             [clerkProfile.firstName, clerkProfile.lastName].filter(Boolean).join(" ").trim() ||
@@ -75,7 +86,9 @@ export async function getAuthSession(): Promise<AuthSession | null> {
         if (dbUser) {
           const role: UserRole = dbUser.role || "admin";
           const workspaceId = (dbUser.workspaceId || dbUser._id).toString();
-          await updateClerkUserRole(clerkUserId, role, workspaceId);
+          if (metaRole !== role || metaWorkspace !== workspaceId) {
+            await updateClerkUserRole(clerkUserId, role, workspaceId);
+          }
           return {
             userId: dbUser._id.toString(),
             clerkId: clerkUserId,

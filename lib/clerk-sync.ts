@@ -13,7 +13,7 @@ export async function findClerkUserByEmail(email: string) {
   if (!isClerkConfigured() || !email) return null;
   try {
     const res = await fetch(
-      `https://clerk.com{encodeURIComponent(email.toLowerCase().trim())}&limit=1`,
+      `https://api.clerk.com/v1/users?email_address=${encodeURIComponent(email.toLowerCase().trim())}&limit=1`,
       { headers: clerkHeaders() }
     );
     if (!res.ok) return null;
@@ -37,7 +37,7 @@ export async function ensureClerkUser(params: {
     const existing = await findClerkUserByEmail(cleanEmail);
 
     if (existing) {
-      await fetch(`https://clerk.com{existing.id}/metadata`, {
+      await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(existing.id)}/metadata`, {
         method: "PATCH",
         headers: clerkHeaders(),
         body: JSON.stringify({
@@ -54,7 +54,7 @@ export async function ensureClerkUser(params: {
     const first_name = parts[0] || cleanEmail.split("@")[0];
     const last_name = parts.slice(1).join(" ") || undefined;
 
-    const createRes = await fetch("https://clerk.com", {
+    const createRes = await fetch("https://api.clerk.com/v1/users", {
       method: "POST",
       headers: clerkHeaders(),
       body: JSON.stringify({
@@ -80,7 +80,7 @@ export async function ensureClerkUser(params: {
 export async function updateClerkUserRole(clerkId: string | undefined, role: string, workspaceId: string) {
   if (!isClerkConfigured() || !clerkId) return;
   try {
-    await fetch(`https://clerk.com{clerkId}/metadata`, {
+    await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(clerkId)}/metadata`, {
       method: "PATCH",
       headers: clerkHeaders(),
       body: JSON.stringify({
@@ -93,7 +93,7 @@ export async function updateClerkUserRole(clerkId: string | undefined, role: str
 export async function banClerkUser(clerkId: string | undefined) {
   if (!isClerkConfigured() || !clerkId) return;
   try {
-    await fetch(`https://clerk.com{clerkId}/ban`, {
+    await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(clerkId)}/ban`, {
       method: "POST",
       headers: clerkHeaders(),
     });
