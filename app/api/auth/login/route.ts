@@ -49,7 +49,7 @@ export async function POST(req: Request) {
         return NextResponse.json(
           {
             error:
-              "Your workspace invite is pending setup. Ask your Admin to click your email on Team Members & Roles to copy your invite link.",
+              "Your workspace invite is pending setup. Check your inbox or ask the workspace manager to share the link or re-invite you.",
           },
           { status: 403 }
         );

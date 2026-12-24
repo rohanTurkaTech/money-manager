@@ -91,6 +91,15 @@ export default function MembersPage() {
     fetchMembers();
   }, []);
 
+  useEffect(() => {
+    if (!loading && currentRole) {
+      const t = setTimeout(() => {
+        nameInputRef.current?.focus();
+      }, 80);
+      return () => clearTimeout(t);
+    }
+  }, [loading, currentRole]);
+
   const canRemoveTarget = useCallback(
     (targetRole: Role) => {
       if (targetRole === "admin") return false;
@@ -444,6 +453,7 @@ export default function MembersPage() {
             >
               <input
                 ref={nameInputRef}
+                  autoFocus
                 type="text"
                 required
                 placeholder="Full Name"
