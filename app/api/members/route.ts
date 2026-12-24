@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
+function generateHexToken(): string {
+  const bytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 import { connectDB } from "@/lib/mongodb";
 import User, { UserRole } from "@/models/User";
 import { getAuthSession } from "@/lib/auth";
@@ -8,6 +12,7 @@ import { sendMemberInviteEmail } from "@/lib/email";
 import { hashPassword } from "@/lib/password";
 
 export async function GET(req: Request) {
+  try {
   const session = await getAuthSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -38,7 +43,7 @@ export async function GET(req: Request) {
           !m.verificationTokenExpiry ||
           new Date() > new Date(m.verificationTokenExpiry))
       ) {
-        m.verificationToken = crypto.randomBytes(32).toString("hex");
+        m.verificationToken = generateHexToken();
         m.verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
         await m.save();
       }
@@ -57,6 +62,10 @@ export async function GET(req: Request) {
   );
 
   return NextResponse.json({ members, currentRole: session.role }, { status: 200 });
+  } catch (err: any) {
+    console.error("GET /api/members error:", err);
+    return NextResponse.json({ error: err?.message || "Failed to load members" }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {
@@ -96,9 +105,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "A user with this email already exists." }, { status: 409 });
   }
 
-  const verificationToken = crypto.randomBytes(32).toString("hex");
+  const verificationToken = generateHexToken();
   const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  const tempPasswordHash = await hashPassword(crypto.randomUUID());
+  const tempPasswordHash = await hashPassword(generateHexToken());
 
   const member = await User.create({
     name: name.trim(),

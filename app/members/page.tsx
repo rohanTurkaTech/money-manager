@@ -81,6 +81,10 @@ export default function MembersPage() {
         }
         setMembers(data.members || []);
         setCurrentRole(roleFromApi);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData.error || "Unable to load team members right now.");
+        setCurrentRole("admin");
       }
     } finally {
       setLoading(false);
