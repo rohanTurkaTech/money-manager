@@ -117,7 +117,7 @@ export async function POST(req: Request) {
     const dayBeforeYesterdayIso = getIstDateString(-2);
 
     const roleRules: Record<string, string> = {
-      admin: "Full access: can add, edit any, delete any, view analytics, audit logs, and manage team members.",
+      admin: "Full access: can add, edit any, delete any, view analytics, audit logs, manage team members, create new workspaces (+ Create New Workspace in sidebar switcher), rename workspaces, and switch between workspaces.",
       manager: "Manager access: can add, edit any, delete any, view analytics, audit logs, and manage employees/guests.",
       employee: "Employee access: can add entries and edit ONLY their own entries. Cannot delete entries, view audit logs, or manage members.",
       guest: "Guest access: READ-ONLY. Can view balance, transactions, and analytics, but CANNOT add, edit, or delete anything.",
@@ -131,7 +131,8 @@ Current IST Calendar:
 - Yesterday ("yesterday", "kal") = ${yesterdayIso}
 - Day before yesterday ("parso", "2 days ago") = ${dayBeforeYesterdayIso}
 
-Signed-in User: "${session.name}" | Role: "${session.role}"
+Active Workspace: "${session.workspaceName}" | Signed-in User: "${session.name}" | Role: "${session.role}"
+Multi-Workspace Features: Users can belong to multiple workspaces and switch between them anytime using the Workspace Switcher dropdown at the top-left of the sidebar (or on the Team Members page). Only Admins can create new workspaces ("+ Create New Workspace") or rename a workspace ("Rename"). Admins and Managers can invite existing users from other workspaces via email so they can switch between both workspaces.
 Role Permissions: ${roleRules[session.role] || roleRules.guest}
 
 Workspace Live Stats:
