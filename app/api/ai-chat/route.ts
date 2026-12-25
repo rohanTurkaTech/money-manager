@@ -65,7 +65,7 @@ export async function POST(req: Request) {
     await connectDB();
 
     const allTx = await TransactionModel.find({
-      userId: { $in: [session.workspaceId, session.userId] },
+      userId: session.workspaceId,
     }).sort({ createdAt: -1, date: -1 });
 
     const totalIncome = allTx
@@ -295,12 +295,12 @@ INSTRUCTIONS:
 
       const toDelete = await TransactionModel.find({
         _id: { $in: ids },
-        userId: { $in: [session.workspaceId, session.userId] },
+        userId: session.workspaceId,
       });
 
       const result = await TransactionModel.deleteMany({
         _id: { $in: ids },
-        userId: { $in: [session.workspaceId, session.userId] },
+        userId: session.workspaceId,
       });
 
       for (const d of toDelete) {
@@ -344,7 +344,7 @@ INSTRUCTIONS:
 
       const existing = await TransactionModel.findOne({
         _id: targetId,
-        userId: { $in: [session.workspaceId, session.userId] },
+        userId: session.workspaceId,
       });
 
       if (!existing) {

@@ -25,7 +25,7 @@ export async function PUT(
 
     const existing = await TransactionModel.findOne({
       _id: id,
-      userId: { $in: [session.workspaceId, session.userId] },
+      userId: session.workspaceId,
     });
 
     if (!existing) {
@@ -105,7 +105,7 @@ export async function DELETE(
 
     const deleted = await TransactionModel.findOneAndDelete({
       _id: id,
-      userId: { $in: [session.workspaceId, session.userId] },
+      userId: session.workspaceId,
     });
 
     if (!deleted) {

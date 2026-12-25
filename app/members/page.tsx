@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import ConfirmModal from "@/components/ConfirmModal";
+import WorkspaceSwitcher from "@/components/WorkspaceSwitcher";
 import { isValidEmail, isValidName, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
 
 type Role = "admin" | "manager" | "employee" | "guest";
@@ -371,6 +372,7 @@ export default function MembersPage() {
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-xl font-bold text-stone-800">Team Members & Roles</h1>
+          <div className="mt-2 max-w-xs"><WorkspaceSwitcher onSwitched={() => window.location.reload()} /></div>
               <span className="px-2.5 py-0.5 text-xs font-bold uppercase rounded-lg bg-teal-100 text-teal-800">
                 Your Role: {currentRole}
               </span>

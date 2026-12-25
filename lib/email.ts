@@ -20,7 +20,7 @@ export async function sendTransactionalEmail({ to, subject, html, text }: EmailP
   try {
     const cfCtx = await getCloudflareContext({ async: true });
     const emailBinding = (cfCtx?.env as any)?.EMAIL;
-    if (emailBinding && typeof emailBinding.send === "function") {
+    if (false && emailBinding && typeof emailBinding.send === "function") {
       await emailBinding.send({
         to,
         from: `${fromName} <${fromEmail}>`,
@@ -48,6 +48,7 @@ export async function sendTransactionalEmail({ to, subject, html, text }: EmailP
         "X-API-Key": mailflareKey,
       },
       body: JSON.stringify({
+        mailboxId: process.env.MAILFLARE_MAILBOX_ID || "mbx_TFcs5hRr7Y_lak6_KO2nP",
         from: `${fromName} <${fromEmail}>`,
         from_email: fromEmail,
         from_name: fromName,

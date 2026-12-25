@@ -10,8 +10,9 @@ export async function GET() {
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     await connectDB();
+    // Strictly scoped to active workspaceId so multi-workspace members see isolated data
     const transactions = await TransactionModel.find({
-      userId: { $in: [session.workspaceId, session.userId] },
+      userId: session.workspaceId,
     }).sort({ date: -1, createdAt: -1 });
 
     return NextResponse.json(transactions, { status: 200 });

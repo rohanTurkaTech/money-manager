@@ -125,7 +125,7 @@ export async function POST(req: Request) {
 
     await connectDB();
     const allTx = await TransactionModel.find({
-      userId: { $in: [session.workspaceId, session.userId] },
+      userId: session.workspaceId,
     }).sort({ createdAt: -1, date: -1 });
 
     const today = getIstDateInfo(0);
@@ -358,7 +358,7 @@ DECISION RULES:
       } else {
         const toDel = await TransactionModel.findOne({
           _id: result.targetId,
-          userId: { $in: [session.workspaceId, session.userId] },
+          userId: session.workspaceId,
         });
         if (toDel) {
           await TransactionModel.deleteOne({ _id: toDel._id });
@@ -383,7 +383,7 @@ DECISION RULES:
       } else {
         const existing = await TransactionModel.findOne({
           _id: result.targetId,
-          userId: { $in: [session.workspaceId, session.userId] },
+          userId: session.workspaceId,
         });
         if (existing) {
           const isOwner =

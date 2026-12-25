@@ -10,7 +10,6 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }
 
-  // Record FingerprintJS device ID on SSO / session bootstrap if passed
   const { searchParams } = new URL(req.url);
   const rawVisitorId = searchParams.get("visitorId");
   const recordSso = searchParams.get("recordSso") === "1";
@@ -59,6 +58,8 @@ export async function GET(req: Request) {
         email: session.email,
         role: session.role,
         workspaceId: session.workspaceId,
+        workspaceName: session.workspaceName,
+        isSuperAdmin: session.isSuperAdmin,
       },
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } }

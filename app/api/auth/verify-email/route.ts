@@ -3,10 +3,13 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import Workspace from "@/models/Workspace";
+import WorkspaceInvite from "@/models/WorkspaceInvite";
 import AuditLog from "@/models/AuditLog";
 import { isStrongPassword } from "@/lib/validators";
 import { sendVerificationEmail, sendMemberInviteEmail } from "@/lib/email";
 import { hashPassword } from "@/lib/password";
+import { ensureUserWorkspaces } from "@/lib/workspace-helper";
 
 export async function POST(req: Request) {
   try {
@@ -16,9 +19,89 @@ export async function POST(req: Request) {
     }
 
     await connectDB();
+
+    // 1. Check if this token belongs to a Cross-Workspace Invite (for an existing user)
+    const crossInvite = token
+      ? await WorkspaceInvite.findOne({ token, status: "pending" })
+      : email
+      ? await WorkspaceInvite.findOne({ email: String(email).toLowerCase().trim(), status: "pending" })
+      : null;
+
+    if (crossInvite) {
+      if (new Date() > new Date(crossInvite.expiresAt)) {
+        return NextResponse.json(
+          { error: "This workspace invitation link has expired. Ask your Admin to resend it." },
+          { status: 410 }
+        );
+      }
+
+      const existingUser = await User.findOne({ email: crossInvite.email });
+      if (existingUser) {
+        await ensureUserWorkspaces(existingUser);
+
+        const alreadyMember = existingUser.workspaces.some(
+          (w: any) => w.workspaceId.toString() === crossInvite.workspaceId.toString()
+        );
+
+        if (!alreadyMember) {
+          existingUser.workspaces.push({
+            workspaceId: crossInvite.workspaceId,
+            role: crossInvite.role,
+            joinedAt: new Date(),
+          });
+        }
+
+        // Automatically switch active workspace to the newly joined workspace
+        existingUser.activeWorkspaceId = crossInvite.workspaceId;
+        existingUser.workspaceId = crossInvite.workspaceId;
+        existingUser.role = crossInvite.role;
+        existingUser.isVerified = true;
+        await existingUser.save();
+
+        crossInvite.status = "accepted";
+        await crossInvite.save();
+
+        const wsDoc = await Workspace.findById(crossInvite.workspaceId).select("name");
+
+        const authJwt = jwt.sign(
+          {
+            userId: existingUser._id,
+            role: crossInvite.role,
+            workspaceId: crossInvite.workspaceId,
+          },
+          process.env.JWT_SECRET!,
+          { expiresIn: "7d" }
+        );
+
+        const response = NextResponse.json(
+          {
+            message: `Joined "${wsDoc?.name || "New Workspace"}" successfully! You can now switch between workspaces anytime.`,
+            autoLogin: true,
+          },
+          { status: 200 }
+        );
+
+        response.cookies.set("token", authJwt, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          path: "/",
+          maxAge: 60 * 60 * 24 * 7,
+        });
+        response.cookies.set("active_workspace_id", crossInvite.workspaceId.toString(), {
+          path: "/",
+          httpOnly: false,
+          sameSite: "lax",
+          maxAge: 60 * 60 * 24 * 365,
+        });
+
+        return response;
+      }
+    }
+
+    // 2. Standard verification / new member onboarding flow
     let user = token ? await User.findOne({ verificationToken: token }) : null;
 
-    // Fallback: if user clicked an older expired link in browser, find unverified user by email
     if (!user && email) {
       user = await User.findOne({
         email: String(email).toLowerCase().trim(),
@@ -103,22 +186,36 @@ export async function POST(req: Request) {
     user.verificationToken = undefined;
     user.verificationTokenExpiry = undefined;
     await user.save();
+    await ensureUserWorkspaces(user);
 
     if (password) {
-      const token = jwt.sign(
+      const authJwt = jwt.sign(
         { userId: user._id, role: user.role || "admin", workspaceId: user.workspaceId || user._id },
         process.env.JWT_SECRET!,
         { expiresIn: "7d" }
       );
-      const response = NextResponse.json({ message: "Email verified & password set successfully! Signing you in...", autoLogin: true });
-      response.cookies.set("token", token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 7 });
+      const response = NextResponse.json({
+        message: "Email verified & password set successfully! Signing you in...",
+        autoLogin: true,
+      });
+      response.cookies.set("token", authJwt, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 7,
+      });
+      response.cookies.set("active_workspace_id", (user.activeWorkspaceId || user.workspaceId || user._id).toString(), {
+        path: "/",
+        httpOnly: false,
+        sameSite: "lax",
+        maxAge: 60 * 60 * 24 * 365,
+      });
       return response;
     }
     return NextResponse.json(
       {
-        message: password
-          ? "Email verified & password set successfully! You can now sign in."
-          : "Email verified successfully! You can now sign in.",
+        message: "Email verified successfully! You can now sign in.",
       },
       { status: 200 }
     );

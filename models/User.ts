@@ -2,6 +2,12 @@ import mongoose, { Schema, Document } from "mongoose";
 
 export type UserRole = "admin" | "manager" | "employee" | "guest";
 
+export interface IUserWorkspaceMembership {
+  workspaceId: mongoose.Types.ObjectId;
+  role: UserRole;
+  joinedAt: Date;
+}
+
 export interface IUser extends Document {
   clerkId?: string;
   name: string;
@@ -9,6 +15,9 @@ export interface IUser extends Document {
   password: string;
   role: UserRole;
   workspaceId?: mongoose.Types.ObjectId;
+  activeWorkspaceId?: mongoose.Types.ObjectId;
+  workspaces: IUserWorkspaceMembership[];
+  isSuperAdmin: boolean;
   isVerified: boolean;
   verificationToken?: string;
   verificationTokenExpiry?: Date;
@@ -18,6 +27,19 @@ export interface IUser extends Document {
   lastLoginVisitorId?: string;
   knownVisitorIds?: string[];
 }
+
+const UserWorkspaceMembershipSchema = new Schema<IUserWorkspaceMembership>(
+  {
+    workspaceId: { type: Schema.Types.ObjectId, ref: "Workspace", required: true },
+    role: {
+      type: String,
+      enum: ["admin", "manager", "employee", "guest"],
+      default: "admin",
+    },
+    joinedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
 
 const UserSchema = new Schema<IUser>(
   {
@@ -30,7 +52,10 @@ const UserSchema = new Schema<IUser>(
       enum: ["admin", "manager", "employee", "guest"],
       default: "admin",
     },
-    workspaceId: { type: Schema.Types.ObjectId, ref: "User" },
+    workspaceId: { type: Schema.Types.ObjectId, ref: "Workspace" },
+    activeWorkspaceId: { type: Schema.Types.ObjectId, ref: "Workspace" },
+    workspaces: { type: [UserWorkspaceMembershipSchema], default: [] },
+    isSuperAdmin: { type: Boolean, default: false },
     isVerified: { type: Boolean, default: false },
     verificationToken: { type: String },
     verificationTokenExpiry: { type: Date },

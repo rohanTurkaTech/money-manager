@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     await connectDB();
 
     const existingDocs = await TransactionModel.find({
-      userId: { $in: [session.workspaceId, session.userId] },
+      userId: session.workspaceId,
     })
       .select("title amount type date")
       .lean();

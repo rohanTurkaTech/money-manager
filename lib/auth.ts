@@ -1,21 +1,42 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import jwt from "jsonwebtoken";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { connectDB } from "@/lib/mongodb";
 import User, { UserRole } from "@/models/User";
 import { findClerkUserByEmail, isClerkConfigured, updateClerkUserRole } from "@/lib/clerk-sync";
+import { resolveActiveWorkspaceContext } from "@/lib/workspace-helper";
 
 export interface AuthSession {
   userId: string;
   clerkId?: string;
   role: UserRole;
   workspaceId: string;
+  workspaceName: string;
+  isSuperAdmin: boolean;
   name: string;
   email: string;
 }
 
+async function getRequestedWorkspaceId(): Promise<string | null> {
+  try {
+    const hdrs = await headers();
+    const fromHeader = hdrs.get("x-workspace-id");
+    if (fromHeader && fromHeader.trim()) return fromHeader.trim();
+  } catch {}
+
+  try {
+    const cookieStore = await cookies();
+    const fromCookie = cookieStore.get("active_workspace_id")?.value;
+    if (fromCookie && fromCookie.trim()) return fromCookie.trim();
+  } catch {}
+
+  return null;
+}
+
 export async function getAuthSession(): Promise<AuthSession | null> {
   try {
+    const requestedWorkspaceId = await getRequestedWorkspaceId();
+
     if (isClerkConfigured()) {
       const authState = await auth();
       const clerkUserId = authState?.userId;
@@ -24,7 +45,6 @@ export async function getAuthSession(): Promise<AuthSession | null> {
         const client = await clerkClient();
         const clerkProfile = await client.users.getUser(clerkUserId);
 
-        // Immediately block banned or locked Clerk users
         if (clerkProfile.banned || clerkProfile.locked) {
           return null;
         }
@@ -54,16 +74,6 @@ export async function getAuthSession(): Promise<AuthSession | null> {
             dbUser.isVerified = true;
             needsSave = true;
           }
-          if (metaRole && ["admin", "manager", "employee", "guest"].includes(metaRole)) {
-            if (dbUser.role !== metaRole) {
-              dbUser.role = metaRole;
-              needsSave = true;
-            }
-          }
-          if (!dbUser.workspaceId) {
-            dbUser.workspaceId = (metaWorkspace as any) || dbUser._id;
-            needsSave = true;
-          }
           if (needsSave) await dbUser.save();
         } else if (primaryEmail) {
           const displayName =
@@ -77,23 +87,23 @@ export async function getAuthSession(): Promise<AuthSession | null> {
             email: primaryEmail,
             password: "",
             role: metaRole && ["admin", "manager", "employee", "guest"].includes(metaRole) ? metaRole : "admin",
+            workspaceId: metaWorkspace || undefined,
             isVerified: true,
           });
-          dbUser.workspaceId = (metaWorkspace as any) || dbUser._id;
-          await dbUser.save();
         }
 
         if (dbUser) {
-          const role: UserRole = dbUser.role || "admin";
-          const workspaceId = (dbUser.workspaceId || dbUser._id).toString();
-          if (metaRole !== role || metaWorkspace !== workspaceId) {
-            await updateClerkUserRole(clerkUserId, role, workspaceId);
+          const ctx = await resolveActiveWorkspaceContext(dbUser, requestedWorkspaceId);
+          if (metaRole !== ctx.role || metaWorkspace !== ctx.workspaceId) {
+            await updateClerkUserRole(clerkUserId, ctx.role, ctx.workspaceId);
           }
           return {
             userId: dbUser._id.toString(),
             clerkId: clerkUserId,
-            role,
-            workspaceId,
+            role: ctx.role,
+            workspaceId: ctx.workspaceId,
+            workspaceName: ctx.workspaceName,
+            isSuperAdmin: Boolean(dbUser.isSuperAdmin),
             name: dbUser.name,
             email: dbUser.email,
           };
@@ -101,14 +111,14 @@ export async function getAuthSession(): Promise<AuthSession | null> {
       }
     }
 
-    // Email/password JWT session (also verified against Clerk ban status)
+    // Email/password JWT session
     const cookieStore = await cookies();
     const token = cookieStore.get("token")?.value;
     if (token) {
       const decoded = jwt.verify(token, process.env.JWT_SECRET!) as { userId: string };
       await connectDB();
 
-      const user = await User.findById(decoded.userId).select("name email role workspaceId clerkId");
+      const user = await User.findById(decoded.userId);
       if (user) {
         if (isClerkConfigured()) {
           const clerkUser = await findClerkUserByEmail(user.email);
@@ -116,11 +126,14 @@ export async function getAuthSession(): Promise<AuthSession | null> {
             return null;
           }
         }
+        const ctx = await resolveActiveWorkspaceContext(user, requestedWorkspaceId);
         return {
           userId: user._id.toString(),
           clerkId: user.clerkId,
-          role: user.role || "admin",
-          workspaceId: (user.workspaceId || user._id).toString(),
+          role: ctx.role,
+          workspaceId: ctx.workspaceId,
+          workspaceName: ctx.workspaceName,
+          isSuperAdmin: Boolean(user.isSuperAdmin),
           name: user.name,
           email: user.email,
         };

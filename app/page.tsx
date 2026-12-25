@@ -1,5 +1,6 @@
 "use client";
 import MoneyManagerLogo from "@/components/MoneyManagerLogo";
+import WorkspaceSwitcher from "@/components/WorkspaceSwitcher";
 import SidebarPieChart from "@/components/SidebarPieChart";
 import CsvImportModal from "@/components/CsvImportModal";
 import AiExpenseChatbot from "@/components/AiExpenseChatbot";
@@ -775,6 +776,12 @@ export default function DashboardPage() {
               ✕
             </button>
           </div>
+
+          <WorkspaceSwitcher
+            darkMode={darkMode}
+            collapsed={sidebarCollapsed}
+            onSwitched={() => window.location.reload()}
+          />
 
           {sidebarCollapsed ? (
             <div className="flex flex-col items-center gap-3 pt-2">
