@@ -213,7 +213,7 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
           <div
             className={
               "mt-2 rounded-xl border shadow-xl z-50 overflow-hidden box-border " +
-              (collapsed ? "fixed left-20 top-16 w-64 " : "w-full ") +
+              (collapsed ? "fixed left-20 top-16 w-64 " : "absolute left-0 top-full w-full min-w-[240px] ") +
               (darkMode
                 ? "bg-slate-900 border-slate-700 text-slate-100"
                 : "bg-white border-stone-200 text-stone-800")
