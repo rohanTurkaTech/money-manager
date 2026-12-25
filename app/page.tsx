@@ -720,7 +720,7 @@ export default function DashboardPage() {
       {/* Left Collapsible Sidebar */}
       <aside
         className={
-          "fixed md:sticky top-0 left-0 z-30 h-screen border-r flex flex-col justify-between overflow-y-auto transition-all duration-200 " +
+          "fixed md:sticky top-0 left-0 z-30 h-screen border-r flex flex-col justify-between overflow-y-auto overflow-x-hidden transition-all duration-200 " +
           (darkMode
             ? "bg-slate-900 border-slate-800 "
             : "bg-[#FAF9F6] border-stone-200/80 ") +

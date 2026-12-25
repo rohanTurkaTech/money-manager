@@ -18,8 +18,6 @@ export async function GET() {
     await ensureUserWorkspaces(user);
 
     const memberWorkspaceIds = user.workspaces.map((m: any) => m.workspaceId);
-
-    // Super Admin sees all workspaces; normal users see only workspaces they belong to
     const query = user.isSuperAdmin ? {} : { _id: { $in: memberWorkspaceIds } };
     const workspacesDocs = await Workspace.find(query).sort({ createdAt: 1 }).lean();
 
@@ -29,7 +27,11 @@ export async function GET() {
           (m: any) => m.workspaceId.toString() === ws._id.toString()
         );
         const memberCount = await User.countDocuments({
-          "workspaces.workspaceId": ws._id,
+          $or: [
+            { "workspaces.workspaceId": ws._id },
+            { workspaceId: ws._id },
+            { _id: ws._id },
+          ],
         });
 
         return {
@@ -45,18 +47,19 @@ export async function GET() {
       })
     );
 
-    return NextResponse.json(
-      {
-        workspaces,
-        activeWorkspaceId: session.workspaceId,
-        activeWorkspaceName: session.workspaceName,
-        currentRole: session.role,
-        isSuperAdmin: Boolean(user.isSuperAdmin),
-      },
-      { status: 200 }
-    );
+    const hasAnyAdminRole =
+      Boolean(user.isSuperAdmin) ||
+      user.workspaces.some((m: any) => m.role === "admin");
+
+    return NextResponse.json({
+      workspaces,
+      activeWorkspaceId: session.workspaceId,
+      activeWorkspaceName: session.workspaceName,
+      currentRole: session.role,
+      canCreateWorkspace: hasAnyAdminRole,
+      isSuperAdmin: Boolean(user.isSuperAdmin),
+    });
   } catch (err: any) {
-    console.error("GET /api/workspaces error:", err);
     return NextResponse.json({ error: err?.message || "Failed to load workspaces" }, { status: 500 });
   }
 }
@@ -66,19 +69,24 @@ export async function POST(req: Request) {
     const session = await getAuthSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const { name } = await req.json();
-    if (!name || typeof name !== "string" || name.trim().length < 2) {
-      return NextResponse.json(
-        { error: "Workspace name must be at least 2 characters." },
-        { status: 400 }
-      );
-    }
-
     await connectDB();
     const user = await User.findById(session.userId);
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
     await ensureUserWorkspaces(user);
+
+    const hasAnyAdminRole =
+      Boolean(user.isSuperAdmin) ||
+      user.workspaces.some((m: any) => m.role === "admin");
+
+    if (!hasAnyAdminRole) {
+      return NextResponse.json({ error: "Only Admins can create workspaces." }, { status: 403 });
+    }
+
+    const { name } = await req.json();
+    if (!name || typeof name !== "string" || name.trim().length < 2) {
+      return NextResponse.json({ error: "Name must be at least 2 characters." }, { status: 400 });
+    }
 
     const newWsId = new mongoose.Types.ObjectId();
     const cleanName = name.trim();
@@ -92,41 +100,47 @@ export async function POST(req: Request) {
       isActive: true,
     });
 
-    user.workspaces.push({
-      workspaceId: workspace._id,
-      role: "admin",
-      joinedAt: new Date(),
-    });
+    user.workspaces.push({ workspaceId: workspace._id, role: "admin", joinedAt: new Date() });
     user.activeWorkspaceId = workspace._id;
     user.workspaceId = workspace._id;
     user.role = "admin";
     await user.save();
 
-    const res = NextResponse.json(
-      {
-        message: `Workspace "${cleanName}" created and activated!`,
-        workspace: {
-          _id: workspace._id.toString(),
-          name: workspace.name,
-          slug: workspace.slug,
-          role: "admin",
-          memberCount: 1,
-          isCurrent: true,
-        },
-      },
-      { status: 201 }
-    );
-
+    const res = NextResponse.json({ message: "Created!", workspace }, { status: 201 });
     res.cookies.set("active_workspace_id", workspace._id.toString(), {
       path: "/",
       httpOnly: false,
       sameSite: "lax",
       maxAge: 60 * 60 * 24 * 365,
     });
-
     return res;
   } catch (err: any) {
-    console.error("POST /api/workspaces error:", err);
-    return NextResponse.json({ error: err?.message || "Failed to create workspace" }, { status: 500 });
+    return NextResponse.json({ error: err?.message || "Failed to create" }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    const session = await getAuthSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (session.role !== "admin" && !session.isSuperAdmin) {
+      return NextResponse.json({ error: "Only Admin can rename workspace." }, { status: 403 });
+    }
+
+    const { workspaceId, name } = await req.json();
+    if (!name || typeof name !== "string" || name.trim().length < 2) {
+      return NextResponse.json({ error: "Name must be at least 2 characters." }, { status: 400 });
+    }
+
+    await connectDB();
+    const updated = await Workspace.findByIdAndUpdate(
+      workspaceId || session.workspaceId,
+      { name: name.trim() },
+      { new: true }
+    );
+    if (!updated) return NextResponse.json({ error: "Workspace not found." }, { status: 404 });
+    return NextResponse.json({ message: "Renamed!", name: updated.name });
+  } catch (err: any) {
+    return NextResponse.json({ error: err?.message || "Failed to rename" }, { status: 500 });
   }
 }
