@@ -63,7 +63,7 @@ export default function AiExpenseChatbot({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey || e.altKey) && (e.code === "KeyK" || e.key.toLowerCase() === "k" || e.key === "˚")) {
+      if (e.altKey && (e.code === "KeyK" || e.key.toLowerCase() === "k" || e.key === "˚")) {
         e.preventDefault();
         setOpen(true);
         setTimeout(() => inputRef.current?.focus(), 60);

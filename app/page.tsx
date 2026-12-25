@@ -675,6 +675,20 @@ export default function DashboardPage() {
     );
   });
 
+  const [txPage, setTxPage] = useState<number>(1);
+  const [txPageSize, setTxPageSize] = useState<number>(10);
+
+  useEffect(() => {
+    setTxPage(1);
+  }, [filter, modeFilter, categoryFilter, subCategoryFilter, memberFilter, searchQuery, transactions.length]);
+
+  const totalTxPages = Math.max(1, Math.ceil(filteredTransactions.length / txPageSize));
+  const safeTxPage = Math.min(txPage, totalTxPages);
+  const paginatedTransactions = filteredTransactions.slice(
+    (safeTxPage - 1) * txPageSize,
+    safeTxPage * txPageSize
+  );
+
   const totalIncome = transactions
     .filter((t) => t.type === "income")
     .reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
@@ -688,7 +702,7 @@ export default function DashboardPage() {
   useDashboardShortcuts({
     amountInputRef,
     filterBarRef,
-    filteredTransactions,
+    filteredTransactions: paginatedTransactions,
     selectedTxIndex,
     setSelectedTxIndex,
     setFormData,
@@ -1972,7 +1986,7 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <div className="space-y-2.5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto p-1">
-                  {filteredTransactions.map((item, idx) => {
+                  {paginatedTransactions.map((item, idx) => {
                     const displayDate = item.date || item.createdAt;
                     const formattedDate = displayDate
                       ? new Date(displayDate).toLocaleDateString("en-IN", {
@@ -2109,6 +2123,101 @@ export default function DashboardPage() {
                       </div>
                     );
                   })}
+                </div>
+              )}
+
+              {!loading && filteredTransactions.length > 0 && (
+                <div
+                  className={
+                    "pt-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-xs " +
+                    (darkMode ? "border-slate-800 text-slate-400" : "border-stone-200/80 text-stone-500")
+                  }
+                >
+                  <div className="flex items-center gap-2">
+                    <span>
+                      Showing{" "}
+                      <strong className={darkMode ? "text-slate-200" : "text-stone-700"}>
+                        {(safeTxPage - 1) * txPageSize + 1}
+                      </strong>
+                      –
+                      <strong className={darkMode ? "text-slate-200" : "text-stone-700"}>
+                        {Math.min(safeTxPage * txPageSize, filteredTransactions.length)}
+                      </strong>{" "}
+                      of{" "}
+                      <strong className={darkMode ? "text-slate-200" : "text-stone-700"}>
+                        {filteredTransactions.length}
+                      </strong>
+                    </span>
+                    <select
+                      value={txPageSize}
+                      onChange={(e) => {
+                        setTxPageSize(Number(e.target.value));
+                        setTxPage(1);
+                      }}
+                      className={
+                        "px-2 py-1 rounded-lg border text-[11px] font-semibold outline-none cursor-pointer " +
+                        (darkMode
+                          ? "bg-slate-800 border-slate-700 text-slate-200"
+                          : "bg-white border-stone-200 text-stone-700")
+                      }
+                    >
+                      <option value={10}>10 / page</option>
+                      <option value={25}>25 / page</option>
+                      <option value={50}>50 / page</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={safeTxPage <= 1}
+                      onClick={() => setTxPage((p) => Math.max(1, p - 1))}
+                      className={
+                        "px-2.5 py-1 rounded-lg border font-semibold transition disabled:opacity-40 cursor-pointer " +
+                        (darkMode
+                          ? "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
+                          : "bg-white border-stone-200 text-stone-700 hover:bg-stone-100")
+                      }
+                    >
+                      ← Prev
+                    </button>
+
+                    {Array.from({ length: totalTxPages }, (_, i) => i + 1)
+                      .filter((p) => p === 1 || p === totalTxPages || Math.abs(p - safeTxPage) <= 1)
+                      .map((p, idx, arr) => (
+                        <span key={p} className="flex items-center gap-1">
+                          {idx > 0 && arr[idx - 1] !== p - 1 && <span className="px-1">…</span>}
+                          <button
+                            type="button"
+                            onClick={() => setTxPage(p)}
+                            className={
+                              "w-7 h-7 rounded-lg font-bold transition cursor-pointer " +
+                              (p === safeTxPage
+                                ? "bg-teal-700 text-white"
+                                : darkMode
+                                ? "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                                : "bg-white border border-stone-200 text-stone-700 hover:bg-stone-100")
+                            }
+                          >
+                            {p}
+                          </button>
+                        </span>
+                      ))}
+
+                    <button
+                      type="button"
+                      disabled={safeTxPage >= totalTxPages}
+                      onClick={() => setTxPage((p) => Math.min(totalTxPages, p + 1))}
+                      className={
+                        "px-2.5 py-1 rounded-lg border font-semibold transition disabled:opacity-40 cursor-pointer " +
+                        (darkMode
+                          ? "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
+                          : "bg-white border-stone-200 text-stone-700 hover:bg-stone-100")
+                      }
+                    >
+                      Next →
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

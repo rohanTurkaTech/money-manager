@@ -171,28 +171,43 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
   return (
     <>
       <div ref={dropdownRef} className="relative w-full min-w-0">
+        {!collapsed && (
+          <div className="flex items-center justify-between px-1 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-teal-600 dark:text-teal-400 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
+              Active Workspace
+            </span>
+            {myWorkspaces.length > 1 && (
+              <span className="text-[10px] font-medium text-slate-400">
+                {myWorkspaces.length} available
+              </span>
+            )}
+          </div>
+        )}
+
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
+          title={`Active Workspace: ${activeName} (${role}) — Click to switch`}
           className={
-            "w-full min-w-0 flex items-center justify-between gap-2 rounded-xl border transition cursor-pointer " +
+            "w-full min-w-0 flex items-center justify-between gap-2 rounded-xl border-2 transition cursor-pointer " +
             (collapsed ? "p-2 justify-center " : "px-3 py-2.5 ") +
             (darkMode
-              ? "bg-slate-800/80 hover:bg-slate-800 border-slate-700 text-slate-100"
-              : "bg-white hover:bg-stone-50 border-stone-200/90 text-stone-800 shadow-2xs")
+              ? "bg-slate-800/90 hover:bg-slate-800 border-teal-500/40 text-slate-100"
+              : "bg-teal-50/40 hover:bg-teal-50/80 border-teal-600/30 text-stone-800 shadow-2xs")
           }
         >
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="w-7 h-7 rounded-lg bg-teal-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-teal-700 text-white font-bold text-xs flex items-center justify-center shrink-0">
               {initial}
             </div>
             {!collapsed && (
               <div className="text-left min-w-0 flex-1">
-                <div className="text-xs font-bold truncate leading-tight">
+                <div className="text-xs font-extrabold truncate leading-tight">
                   {loading ? "Loading..." : activeName}
                 </div>
                 <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                  <span className="text-[10px] uppercase font-semibold tracking-wider text-teal-600 dark:text-teal-400">
+                  <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 rounded bg-teal-600/15 text-teal-700 dark:text-teal-300">
                     {role}
                   </span>
                   {isSuperAdmin && (
@@ -205,7 +220,9 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
             )}
           </div>
           {!collapsed && (
-            <span className="text-[10px] text-slate-400 shrink-0">{open ? "▲" : "▼"}</span>
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white/80 dark:bg-slate-700 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-slate-600 shrink-0">
+              {open ? "Close ▲" : "Switch ⇅"}
+            </span>
           )}
         </button>
 
@@ -219,9 +236,9 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
                 : "bg-white border-stone-200 text-stone-800")
             }
           >
-            <div className="px-3 py-2 border-b border-slate-200/60 dark:border-slate-800 flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
-                Your Workspaces ({myWorkspaces.length})
+            <div className="px-3 py-2 border-b border-slate-200/60 dark:border-slate-800 flex items-center justify-between gap-2 bg-stone-50/80 dark:bg-slate-800/50">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
+                Switch Workspace ({myWorkspaces.length})
               </span>
               {role === "admin" && !showRename && (
                 <button
@@ -277,20 +294,28 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
                   className={
                     "w-full px-3 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer " +
                     (ws.isCurrent
-                      ? darkMode ? "bg-teal-950/50" : "bg-teal-50/70"
+                      ? darkMode ? "bg-teal-950/60 border-l-4 border-teal-500" : "bg-teal-50 border-l-4 border-teal-600"
                       : darkMode ? "hover:bg-slate-800" : "hover:bg-stone-50")
                   }
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold truncate">{ws.name}</div>
+                    <div className="text-xs font-bold truncate">{ws.name}</div>
                     <div className="text-[10px] text-slate-400 mt-0.5 truncate">
                       {ws.memberCount} {ws.memberCount === 1 ? "member" : "members"} •{" "}
-                      <span className="uppercase">{ws.role}</span>
+                      <span className="uppercase font-semibold">{ws.role}</span>
                     </div>
                   </div>
-                  <span className="text-[10px] font-bold text-teal-600 shrink-0">
-                    {switchingId === ws._id ? "..." : ws.isCurrent ? "Active" : "Switch →"}
-                  </span>
+                  {switchingId === ws._id ? (
+                    <span className="text-[10px] font-bold text-teal-600 shrink-0">Switching...</span>
+                  ) : ws.isCurrent ? (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-600 text-white shrink-0">
+                      ✓ Active
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
+                      Switch →
+                    </span>
+                  )}
                 </button>
               ))}
               {adminOtherWorkspaces.length > 0 && (

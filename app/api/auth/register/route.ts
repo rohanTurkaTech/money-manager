@@ -1,17 +1,20 @@
 import { NextResponse } from "next/server";
-function generateHexToken(): string {
-  const bytes = new Uint8Array(32);
-  globalThis.crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
+import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
+import Workspace from "@/models/Workspace";
 import AuditLog from "@/models/AuditLog";
 import { isValidEmail, isValidName, isStrongPassword } from "@/lib/validators";
 import { sendVerificationEmail } from "@/lib/email";
 import { ensureClerkUser } from "@/lib/clerk-sync";
 import { hashPassword } from "@/lib/password";
+
+function generateHexToken(): string {
+  const bytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 export async function POST(req: Request) {
   try {
@@ -19,30 +22,8 @@ export async function POST(req: Request) {
     const cleanVisitorId =
       typeof visitorId === "string" && visitorId.trim() ? visitorId.trim().slice(0, 128) : "unavailable";
     const attemptedEmail = typeof email === "string" ? email.toLowerCase().trim() : "unknown";
-    const attemptedName = typeof name === "string" && name.trim() ? name.trim() : "Prospective User";
-
-    const logFailedRegister = async (reason: string) => {
-      try {
-        await connectDB();
-        const fallbackAdmin =
-          (await User.findOne({ email: "rohan@turka.tech" }).select("workspaceId _id").lean()) ||
-          (await User.findOne({ role: "admin" }).sort({ createdAt: 1 }).select("workspaceId _id").lean());
-        const wsId = (fallbackAdmin as any)?.workspaceId || (fallbackAdmin as any)?._id;
-        if (wsId) {
-          await AuditLog.create({
-            workspaceId: wsId,
-            action: "AUTH",
-            summary: `Failed registration attempt (${reason}) — ${attemptedEmail}`,
-            actorName: `${attemptedName} (${attemptedEmail})`,
-            actorRole: "visitor",
-            visitorId: cleanVisitorId,
-          });
-        }
-      } catch {}
-    };
 
     if (!name || !isValidName(name)) {
-      await logFailedRegister("invalid name");
       return NextResponse.json(
         { error: "Name must contain only letters and be at least 3 characters long." },
         { status: 400 }
@@ -50,7 +31,6 @@ export async function POST(req: Request) {
     }
 
     if (!email || !isValidEmail(email)) {
-      await logFailedRegister("invalid email format");
       return NextResponse.json(
         { error: "Please enter a valid email address with domain (e.g. .com, .in)." },
         { status: 400 }
@@ -58,7 +38,6 @@ export async function POST(req: Request) {
     }
 
     if (!password || !isStrongPassword(password)) {
-      await logFailedRegister("weak password");
       return NextResponse.json(
         { error: "Password must be at least 6 characters with letters, numbers & special character." },
         { status: 400 }
@@ -69,7 +48,6 @@ export async function POST(req: Request) {
     const cleanEmail = email.toLowerCase().trim();
     const existingUser = await User.findOne({ email: cleanEmail });
     if (existingUser) {
-      await logFailedRegister("email already registered");
       return NextResponse.json(
         { error: "An account with this email already exists. Please login." },
         { status: 409 }
@@ -80,11 +58,29 @@ export async function POST(req: Request) {
     const verificationToken = generateHexToken();
     const verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
 
+    const newUserId = new mongoose.Types.ObjectId();
+    const cleanName = name.trim();
+    const wsName = `${cleanName}'s Workspace`;
+    const slug = `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "ws"}-${newUserId.toString().slice(-6)}`;
+
+    await Workspace.create({
+      _id: newUserId,
+      name: wsName,
+      slug,
+      ownerId: newUserId,
+      isActive: true,
+    });
+
     const newUser = await User.create({
-      name: name.trim(),
+      _id: newUserId,
+      name: cleanName,
       email: cleanEmail,
       password: hashedPassword,
       role: "admin",
+      workspaceId: newUserId,
+      activeWorkspaceId: newUserId,
+      workspaces: [{ workspaceId: newUserId, role: "admin", joinedAt: new Date() }],
+      isSuperAdmin: false,
       isVerified: false,
       verificationToken,
       verificationTokenExpiry,
@@ -92,23 +88,23 @@ export async function POST(req: Request) {
       knownVisitorIds: cleanVisitorId !== "unavailable" ? [cleanVisitorId] : [],
     });
 
-    newUser.workspaceId = newUser._id;
     const clerkCreated = await ensureClerkUser({
       email: cleanEmail,
       name: newUser.name,
       password,
       role: "admin",
-      workspaceId: newUser._id.toString(),
+      workspaceId: newUserId.toString(),
     });
-    if (clerkCreated) newUser.clerkId = clerkCreated.id;
-    await newUser.save();
+    if (clerkCreated) {
+      await User.updateOne({ _id: newUserId }, { $set: { clerkId: clerkCreated.id } });
+    }
 
     await AuditLog.create({
-      workspaceId: newUser._id,
+      workspaceId: newUserId,
       action: "AUTH",
-      summary: `Account registered (${cleanEmail})`,
+      summary: `Independent workspace registered (${cleanEmail})`,
       actorName: newUser.name,
-      actorRole: newUser.role,
+      actorRole: "admin",
       visitorId: cleanVisitorId,
     });
 
@@ -120,18 +116,18 @@ export async function POST(req: Request) {
     let emailSent = true;
     try {
       await sendVerificationEmail(cleanEmail, newUser.name, verificationToken, origin);
-    } catch (mailErr) {
+    } catch {
       emailSent = false;
-      console.warn("Registration email skipped (transport paused):", mailErr);
     }
 
     if (!emailSent) {
-      newUser.isVerified = true;
-      newUser.verificationToken = "";
-      await newUser.save();
+      await User.updateOne(
+        { _id: newUserId },
+        { $set: { isVerified: true, verificationToken: "" } }
+      );
 
       const token = jwt.sign(
-        { userId: newUser._id, role: "admin", workspaceId: newUser._id },
+        { userId: newUserId, role: "admin", workspaceId: newUserId },
         process.env.JWT_SECRET!,
         { expiresIn: "7d" }
       );
@@ -146,6 +142,12 @@ export async function POST(req: Request) {
         sameSite: "lax",
         path: "/",
         maxAge: 60 * 60 * 24 * 7,
+      });
+      response.cookies.set("active_workspace_id", newUserId.toString(), {
+        path: "/",
+        httpOnly: false,
+        sameSite: "lax",
+        maxAge: 60 * 60 * 24 * 365,
       });
       return response;
     }

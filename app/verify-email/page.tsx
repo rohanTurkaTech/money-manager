@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { checkPasswordStrength, isStrongPassword } from "@/lib/validators";
@@ -11,15 +11,14 @@ function VerifyEmailContent() {
   const isInvite = searchParams.get("invite") === "1";
   const invitedEmail = searchParams.get("email") || "";
 
-  const [status, setStatus] = useState<"ready" | "success" | "error">(
-    token ? "ready" : "error"
+  const [status, setStatus] = useState<"checking" | "ready" | "success" | "expired">(
+    token ? "checking" : "expired"
   );
+  const [isExistingUser, setIsExistingUser] = useState(false);
+  const [targetWorkspaceName, setTargetWorkspaceName] = useState("");
+  const [targetRole, setTargetRole] = useState("");
   const [message, setMessage] = useState(
-    !token
-      ? "Verification token is missing from the URL."
-      : isInvite
-      ? "Your email is locked below. Create a strong password meeting all 4 rules to activate your account."
-      : "Click the button below to confirm and verify your email address."
+    !token ? "Verification link is missing or invalid." : "Checking link validity..."
   );
 
   const [password, setPassword] = useState("");
@@ -27,6 +26,56 @@ function VerifyEmailContent() {
   const [showPassword, setShowPassword] = useState(false);
   const [touched, setTouched] = useState({ password: false, confirmPassword: false });
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/auth/verify-email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token, email: invitedEmail, checkOnly: true }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!active) return;
+
+        if (!res.ok || data.expiredOrRevoked) {
+          setStatus("expired");
+          setMessage(
+            data.error ||
+              "This link has expired or access was revoked. Please ask your workspace Admin or Manager to re-invite you or share a new link."
+          );
+          return;
+        }
+
+        setIsExistingUser(Boolean(data.isExistingUser));
+        setTargetWorkspaceName(data.workspaceName || "");
+        setTargetRole(data.role || "");
+        setStatus("ready");
+
+        if (data.validInvite && data.isExistingUser) {
+          setMessage(
+            `You already have a Money Manager account (${data.email || invitedEmail}). Click below to accept your invitation and join "${data.workspaceName || "the workspace"}" directly.`
+          );
+        } else if (data.validInvite) {
+          setMessage(
+            `You've been invited to join "${data.workspaceName || "the workspace"}" as ${(data.role || "member").toUpperCase()}. Set a strong password below to activate your account.`
+          );
+        } else {
+          setMessage("Click the button below to confirm and verify your email address.");
+        }
+      } catch {
+        if (active) {
+          setStatus("expired");
+          setMessage("Unable to verify link. Please ask your workspace Admin/Manager for a fresh link.");
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [token, invitedEmail]);
 
   const strength = checkPasswordStrength(password);
   const passwordError = !password
@@ -41,31 +90,34 @@ function VerifyEmailContent() {
     ? "Passwords do not match"
     : "";
 
+  const needsPasswordForm = isInvite && !isExistingUser;
+
   const handleVerifySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
 
-    if (isInvite) {
+    if (needsPasswordForm) {
       setTouched({ password: true, confirmPassword: true });
-      if (!isStrongPassword(password) || password !== confirmPassword) {
-        return;
-      }
+      if (!isStrongPassword(password) || password !== confirmPassword) return;
     }
 
     setSubmitting(true);
     try {
+      const payload = needsPasswordForm
+        ? { token, email: invitedEmail, password }
+        : { token, email: invitedEmail };
+
       const res = await fetch("/api/auth/verify-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(isInvite ? { token, email: invitedEmail, password } : { token }),
+        body: JSON.stringify(payload),
       });
-      const text = await res.text();
-      let data: any = {};
-      try { data = text ? JSON.parse(text) : {}; } catch { throw new Error("Server returned an unexpected response."); }
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         if (data.autoLogin) {
           sessionStorage.setItem("mm_tab_active", "1");
+          try { sessionStorage.removeItem("mm_cached_user"); } catch {}
           window.location.href = "/";
           return;
         }
@@ -75,35 +127,53 @@ function VerifyEmailContent() {
           window.location.href = "/login";
         }, 1500);
       } else {
-        if (res.status !== 410) setStatus("error");
-        setMessage(data.error || "Verification failed.");
+        setStatus("expired");
+        setMessage(
+          data.error ||
+            "This link has expired or been revoked. Please ask your workspace Admin or Manager to re-invite you or share a new link."
+        );
       }
     } catch {
-      setStatus("error");
-      setMessage("Network error while verifying email.");
+      setStatus("expired");
+      setMessage("Network error while verifying link.");
     } finally {
       setSubmitting(false);
     }
   };
-
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#F3F4F1] px-4">
       <div className="max-w-md w-full bg-[#FAF9F6] border border-stone-200 rounded-2xl shadow-sm p-8 text-center space-y-4">
         <div className="text-4xl">
-          {status === "ready" && (isInvite ? "🔐" : "✉️")}
+          {status === "checking" && "⏳"}
+          {status === "ready" && (needsPasswordForm ? "🔐" : isExistingUser ? "🤝" : "✉️")}
           {status === "success" && "✅"}
-          {status === "error" && "⚠️"}
+          {status === "expired" && "⛔"}
         </div>
 
         <h1 className="text-xl font-bold text-stone-800">
-          {status === "ready" && (isInvite ? "Verify Email & Set Password" : "Verify Your Email")}
-          {status === "success" && "Account Verified! Redirecting..."}
-          {status === "error" && "Verification Issue"}
+          {status === "checking" && "Verifying Link..."}
+          {status === "ready" &&
+            (needsPasswordForm
+              ? "Verify Email & Set Password"
+              : isExistingUser
+              ? `Join ${targetWorkspaceName || "Workspace"}`
+              : "Verify Your Email")}
+          {status === "success" && "Verified! Redirecting..."}
+          {status === "expired" && "Link Expired or Access Revoked"}
         </h1>
 
-        <p className="text-xs text-stone-600">{message}</p>
+        {status === "expired" ? (
+          <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 text-left space-y-2">
+            <p className="text-xs font-semibold text-rose-800">{message}</p>
+            <p className="text-[11px] text-rose-600">
+              For security, invitation links expire after 10 minutes or when removed by an administrator.
+            </p>
+          </div>
+        ) : (
+          <p className="text-xs text-stone-600">{message}</p>
+        )}
 
-        {status === "ready" && isInvite && (
+        {status === "ready" && needsPasswordForm && (
           <form onSubmit={handleVerifySubmit} noValidate className="space-y-4 text-left pt-2">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500 mb-1.5">
@@ -195,19 +265,23 @@ function VerifyEmailContent() {
           </form>
         )}
 
-        {status === "ready" && !isInvite && (
+        {status === "ready" && !needsPasswordForm && (
           <form onSubmit={handleVerifySubmit} className="pt-2">
             <button
               type="submit"
               disabled={submitting}
               className="w-full py-3 bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold rounded-xl shadow-sm transition disabled:opacity-50 cursor-pointer"
             >
-              {submitting ? "Verifying..." : "Confirm & Verify Email"}
+              {submitting
+                ? "Joining Workspace..."
+                : isExistingUser
+                ? `Accept Invite & Join as ${(targetRole || "Member").toUpperCase()}`
+                : "Confirm & Verify Email"}
             </button>
           </form>
         )}
 
-        {(status === "success" || status === "error") && (
+        {(status === "success" || status === "expired") && (
           <Link
             href="/login"
             className="inline-block w-full py-2.5 px-4 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition"

@@ -5,7 +5,6 @@ import WorkspaceInvite from "@/models/WorkspaceInvite";
 import { getAuthSession } from "@/lib/auth";
 import { isValidEmail, isValidName, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
 import { sendMemberInviteEmail } from "@/lib/email";
-import { hashPassword } from "@/lib/password";
 
 function generateHexToken(): string {
   const bytes = new Uint8Array(32);
@@ -32,7 +31,6 @@ export async function GET(req: Request) {
 
     await connectDB();
 
-    // Find all users who have membership in the active workspace
     const rawMembers = await User.find({
       $or: [
         { "workspaces.workspaceId": session.workspaceId },
@@ -50,17 +48,6 @@ export async function GET(req: Request) {
           : null;
         const memberRole: UserRole = wsMembership ? wsMembership.role : m.role;
 
-        if (
-          m.isVerified === false &&
-          (!m.verificationToken ||
-            !m.verificationTokenExpiry ||
-            new Date() > new Date(m.verificationTokenExpiry))
-        ) {
-          m.verificationToken = generateHexToken();
-          m.verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
-          await m.save();
-        }
-
         return {
           _id: m._id.toString(),
           name: m.name,
@@ -75,30 +62,21 @@ export async function GET(req: Request) {
       })
     );
 
-    // Also include pending cross-workspace invitations for existing users
     const pendingInvites = await WorkspaceInvite.find({
       workspaceId: session.workspaceId,
       status: "pending",
     }).sort({ createdAt: 1 });
 
-    const inviteEntries = await Promise.all(
-      pendingInvites.map(async (inv) => {
-        if (new Date() > new Date(inv.expiresAt)) {
-          inv.token = generateHexToken();
-          inv.expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-          await inv.save();
-        }
-        return {
-          _id: `invite_${inv._id.toString()}`,
-          name: inv.name,
-          email: inv.email,
-          role: inv.role,
-          isVerified: false,
-          isPendingCrossWorkspaceInvite: true,
-          inviteLink: `${baseUrl}/verify-email?token=${inv.token}&invite=1&email=${encodeURIComponent(inv.email)}`,
-        };
-      })
-    );
+    const inviteEntries = pendingInvites.map((inv) => ({
+      _id: `invite_${inv._id.toString()}`,
+      name: inv.name,
+      email: inv.email,
+      role: inv.role,
+      isVerified: false,
+      isExpired: new Date() > new Date(inv.expiresAt),
+      isPendingCrossWorkspaceInvite: true,
+      inviteLink: `${baseUrl}/verify-email?token=${inv.token}&invite=1&email=${encodeURIComponent(inv.email)}`,
+    }));
 
     return NextResponse.json(
       {
@@ -150,19 +128,11 @@ export async function POST(req: Request) {
   const cleanEmail = email.toLowerCase().trim();
   const existingUser = await User.findOne({ email: cleanEmail });
 
-  const url = new URL(req.url);
-  const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
-  const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
-  const baseUrl = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
-
-  const verificationToken = generateHexToken();
-  const verificationTokenExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-  // Case 1: User already exists in Money Manager (e.g., belongs to Workspace 2) -> Create Cross-Workspace Invite!
   if (existingUser) {
     const alreadyInThisWorkspace =
-      Array.isArray(existingUser.workspaces) &&
-      existingUser.workspaces.some((w: any) => w.workspaceId.toString() === session.workspaceId);
+      (Array.isArray(existingUser.workspaces) &&
+        existingUser.workspaces.some((w: any) => w.workspaceId.toString() === session.workspaceId)) ||
+      existingUser.workspaceId?.toString() === session.workspaceId;
 
     if (alreadyInThisWorkspace) {
       return NextResponse.json(
@@ -170,104 +140,61 @@ export async function POST(req: Request) {
         { status: 409 }
       );
     }
-
-    const invite = await WorkspaceInvite.findOneAndUpdate(
-      { workspaceId: session.workspaceId, email: cleanEmail, status: "pending" },
-      {
-        workspaceId: session.workspaceId,
-        invitedBy: session.userId,
-        name: existingUser.name || name.trim(),
-        email: cleanEmail,
-        role,
-        token: verificationToken,
-        status: "pending",
-        expiresAt: verificationTokenExpiry,
-      },
-      { upsert: true, new: true }
-    );
-
-    const inviteLink = `${baseUrl}/verify-email?token=${verificationToken}&invite=1&email=${encodeURIComponent(cleanEmail)}`;
-
-    let emailSent = true;
-    let mailErrorReason = "";
-    try {
-      await sendMemberInviteEmail(
-        cleanEmail,
-        existingUser.name || name.trim(),
-        role,
-        verificationToken,
-        baseUrl
-      );
-    } catch (mailErr: any) {
-      emailSent = false;
-      mailErrorReason = mailErr?.message || "unverified destination";
-    }
-
-    return NextResponse.json(
-      {
-        message: emailSent
-          ? `Workspace invitation sent to existing user ${cleanEmail}! Once accepted, they can switch to "${session.workspaceName}".`
-          : `Invite created for existing user ${cleanEmail}! Share the invite link below (${mailErrorReason}).`,
-        inviteLink,
-        member: {
-          _id: `invite_${invite._id.toString()}`,
-          name: invite.name,
-          email: invite.email,
-          role: invite.role,
-          isVerified: false,
-          inviteLink,
-        },
-      },
-      { status: 201 }
-    );
   }
 
-  // Case 2: Brand new user to Money Manager
-  const tempPasswordHash = await hashPassword(generateHexToken());
+  const url = new URL(req.url);
+  const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
+  const baseUrl = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
 
-  const member = await User.create({
-    name: name.trim(),
-    email: cleanEmail,
-    password: tempPasswordHash,
-    role,
-    workspaceId: session.workspaceId,
-    activeWorkspaceId: session.workspaceId,
-    workspaces: [
-      {
-        workspaceId: session.workspaceId,
-        role,
-        joinedAt: new Date(),
-      },
-    ],
-    isVerified: false,
-    verificationToken,
-    verificationTokenExpiry,
-  });
+  const verificationToken = generateHexToken();
+  const verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
+
+  const invite = await WorkspaceInvite.findOneAndUpdate(
+    { workspaceId: session.workspaceId, email: cleanEmail },
+    {
+      workspaceId: session.workspaceId,
+      invitedBy: session.userId,
+      name: existingUser?.name || name.trim(),
+      email: cleanEmail,
+      role,
+      token: verificationToken,
+      status: "pending",
+      expiresAt: verificationTokenExpiry,
+    },
+    { upsert: true, new: true }
+  );
 
   const inviteLink = `${baseUrl}/verify-email?token=${verificationToken}&invite=1&email=${encodeURIComponent(cleanEmail)}`;
 
   let emailSent = true;
   let mailErrorReason = "";
   try {
-    await sendMemberInviteEmail(cleanEmail, name.trim(), role, verificationToken, baseUrl);
+    await sendMemberInviteEmail(
+      cleanEmail,
+      existingUser?.name || name.trim(),
+      role,
+      verificationToken,
+      baseUrl
+    );
   } catch (mailErr: any) {
     emailSent = false;
     mailErrorReason = mailErr?.message || "unverified destination";
-    console.warn("Invite email skipped on Workers:", mailErr);
   }
 
   return NextResponse.json(
     {
       message: emailSent
-        ? `Invitation email sent to ${cleanEmail} from noreply@verify-staff.info!`
-        : `Member added! Share the invite link below with ${cleanEmail} (Email note: ${mailErrorReason}).`,
+        ? `Invitation sent to ${cleanEmail}! Valid for 10 minutes.`
+        : `Invite generated for ${cleanEmail}! Share the invite link below (${mailErrorReason}).`,
       inviteLink,
       member: {
-        _id: member._id,
-        name: member.name,
-        email: member.email,
-        role: member.role,
+        _id: `invite_${invite._id.toString()}`,
+        name: invite.name,
+        email: invite.email,
+        role: invite.role,
         isVerified: false,
+        isPendingCrossWorkspaceInvite: true,
         inviteLink,
       },
     },

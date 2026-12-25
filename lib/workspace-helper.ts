@@ -11,10 +11,6 @@ function makeSlug(name: string, idSuffix: string): string {
   return `${base}-${idSuffix.slice(-6)}`;
 }
 
-/**
- * Atomically ensures legacy users are migrated to a Workspace document
- * without calling user.save() (prevents Mongoose VersionError under parallel API requests).
- */
 export async function ensureUserWorkspaces(user: IUser) {
   const hasWorkspaces = Array.isArray(user.workspaces) && user.workspaces.length > 0;
 
@@ -43,7 +39,6 @@ export async function ensureUserWorkspaces(user: IUser) {
           isActive: true,
         });
       } catch {
-        // Ignore duplicate key error if another parallel request just created it
         ws = await Workspace.findById(targetWsId).lean();
       }
     }
@@ -94,11 +89,13 @@ export async function resolveActiveWorkspaceContext(
     user.activeWorkspaceId?.toString() ||
     user.workspaces[0]?.workspaceId.toString();
 
+  // Strictly match against user's assigned workspaces
   let membership = user.workspaces.find(
     (m) => m.workspaceId.toString() === candidateId
   );
 
-  if (!membership && user.isSuperAdmin && candidateId && mongoose.Types.ObjectId.isValid(candidateId)) {
+  // Only explicit Super Admin can inspect unassigned workspaces
+  if (!membership && user.isSuperAdmin === true && candidateId && mongoose.Types.ObjectId.isValid(candidateId)) {
     const targetWs = await Workspace.findById(candidateId).select("name").lean();
     if (targetWs) {
       return {
@@ -109,6 +106,7 @@ export async function resolveActiveWorkspaceContext(
     }
   }
 
+  // Fallback strictly to user's own assigned workspace (blocks unauthorized workspace access)
   if (!membership) {
     membership = user.workspaces[0];
   }

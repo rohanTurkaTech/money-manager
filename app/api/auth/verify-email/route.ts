@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import crypto from "crypto";
+import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import { connectDB } from "@/lib/mongodb";
 import User from "@/models/User";
@@ -7,80 +7,99 @@ import Workspace from "@/models/Workspace";
 import WorkspaceInvite from "@/models/WorkspaceInvite";
 import AuditLog from "@/models/AuditLog";
 import { isStrongPassword } from "@/lib/validators";
-import { sendVerificationEmail, sendMemberInviteEmail } from "@/lib/email";
 import { hashPassword } from "@/lib/password";
 import { ensureUserWorkspaces } from "@/lib/workspace-helper";
+import { ensureClerkUser } from "@/lib/clerk-sync";
 
 export async function POST(req: Request) {
   try {
-    const { token, email, password } = await req.json();
+    const { token, email, password, checkOnly } = await req.json();
     if (!token && !email) {
       return NextResponse.json({ error: "Verification token is missing." }, { status: 400 });
     }
 
     await connectDB();
 
-    // 1. Check if this token belongs to a Cross-Workspace Invite (for an existing user)
-    const crossInvite = token
-      ? await WorkspaceInvite.findOne({ token, status: "pending" })
+    // 1. Check WorkspaceInvite first (handles all workspace invitations)
+    const invite = token
+      ? await WorkspaceInvite.findOne({ token })
       : email
-      ? await WorkspaceInvite.findOne({ email: String(email).toLowerCase().trim(), status: "pending" })
+      ? await WorkspaceInvite.findOne({ email: String(email).toLowerCase().trim() }).sort({ createdAt: -1 })
       : null;
 
-    if (crossInvite) {
-      if (new Date() > new Date(crossInvite.expiresAt)) {
+    if (invite) {
+      const isExpired = invite.status !== "pending" || new Date() > new Date(invite.expiresAt);
+      if (isExpired) {
         return NextResponse.json(
-          { error: "This workspace invitation link has expired. Ask your Admin to resend it." },
+          {
+            expiredOrRevoked: true,
+            error:
+              "This invitation link has expired (10-minute limit) or was revoked. Please ask your workspace Admin or Manager to re-invite you or share a new link.",
+          },
           { status: 410 }
         );
       }
 
-      const existingUser = await User.findOne({ email: crossInvite.email });
+      const existingUser = await User.findOne({ email: invite.email });
+
+      // Pre-check mode from UI so existing users skip Set Password form completely
+      if (checkOnly) {
+        const wsDoc = await Workspace.findById(invite.workspaceId).select("name").lean();
+        return NextResponse.json({
+          validInvite: true,
+          isExistingUser: Boolean(existingUser),
+          workspaceName: (wsDoc as any)?.name || "Workspace",
+          role: invite.role,
+          email: invite.email,
+        });
+      }
+
+      // Existing user (either registered before invite OR registered independently after invite)
       if (existingUser) {
         await ensureUserWorkspaces(existingUser);
 
         const alreadyMember = existingUser.workspaces.some(
-          (w: any) => w.workspaceId.toString() === crossInvite.workspaceId.toString()
+          (w: any) => w.workspaceId.toString() === invite.workspaceId.toString()
         );
 
         if (!alreadyMember) {
           existingUser.workspaces.push({
-            workspaceId: crossInvite.workspaceId,
-            role: crossInvite.role,
+            workspaceId: invite.workspaceId,
+            role: invite.role,
             joinedAt: new Date(),
           });
         }
 
-        // Automatically switch active workspace to the newly joined workspace
-        existingUser.activeWorkspaceId = crossInvite.workspaceId;
-        existingUser.workspaceId = crossInvite.workspaceId;
-        existingUser.role = crossInvite.role;
+        existingUser.activeWorkspaceId = invite.workspaceId;
+        existingUser.workspaceId = invite.workspaceId;
+        existingUser.role = invite.role;
         existingUser.isVerified = true;
         await existingUser.save();
 
-        crossInvite.status = "accepted";
-        await crossInvite.save();
+        invite.status = "accepted";
+        await invite.save();
 
-        const wsDoc = await Workspace.findById(crossInvite.workspaceId).select("name");
+        const wsDoc = await Workspace.findById(invite.workspaceId).select("name").lean();
+        const wsName = (wsDoc as any)?.name || "Workspace";
+
+        await AuditLog.create({
+          workspaceId: invite.workspaceId,
+          action: "AUTH",
+          summary: `${existingUser.name} (${existingUser.email}) accepted invite and joined "${wsName}" as ${invite.role}`,
+          actorName: existingUser.name,
+          actorRole: invite.role,
+        });
 
         const authJwt = jwt.sign(
-          {
-            userId: existingUser._id,
-            role: crossInvite.role,
-            workspaceId: crossInvite.workspaceId,
-          },
+          { userId: existingUser._id, role: invite.role, workspaceId: invite.workspaceId },
           process.env.JWT_SECRET!,
           { expiresIn: "7d" }
         );
 
-        const response = NextResponse.json(
-          {
-            message: `Joined "${wsDoc?.name || "New Workspace"}" successfully! You can now switch between workspaces anytime.`,
-            autoLogin: true,
-          },
-          { status: 200 }
-        );
-
+        const response = NextResponse.json({
+          message: `Joined "${wsName}" successfully! Redirecting to workspace...`,
+          autoLogin: true,
+        });
         response.cookies.set("token", authJwt, {
           httpOnly: true,
           secure: process.env.NODE_ENV === "production",
@@ -88,114 +107,58 @@ export async function POST(req: Request) {
           path: "/",
           maxAge: 60 * 60 * 24 * 7,
         });
-        response.cookies.set("active_workspace_id", crossInvite.workspaceId.toString(), {
+        response.cookies.set("active_workspace_id", invite.workspaceId.toString(), {
           path: "/",
           httpOnly: false,
           sameSite: "lax",
           maxAge: 60 * 60 * 24 * 365,
         });
-
         return response;
       }
-    }
 
-    // 2. Standard verification / new member onboarding flow
-    let user = token ? await User.findOne({ verificationToken: token }) : null;
-
-    if (!user && email) {
-      user = await User.findOne({
-        email: String(email).toLowerCase().trim(),
-        isVerified: false,
-      });
-    }
-
-    if (!user) {
-      const cleanEmail = email ? String(email).toLowerCase().trim() : "";
-      const removedLog = cleanEmail
-        ? await AuditLog.findOne({
-            action: "DELETE",
-            summary: { $regex: cleanEmail, $options: "i" },
-          }).sort({ createdAt: -1 })
-        : null;
-
-      return NextResponse.json(
-        {
-          removedByAdmin: Boolean(removedLog),
-          error: removedLog
-            ? "Your invitation was removed by the workspace Admin before you completed registration. Please contact your Admin for a new invite."
-            : "Your invitation or verification link is no longer valid—it may have been removed by the Admin or already used.",
-        },
-        { status: 410 }
-      );
-    }
-
-    const tokenMismatch = token && user.verificationToken !== token;
-    const isExpired =
-      tokenMismatch ||
-      !user.verificationTokenExpiry ||
-      new Date() > new Date(user.verificationTokenExpiry);
-
-    if (isExpired) {
-      const newToken = crypto.randomBytes(32).toString("hex");
-      user.verificationToken = newToken;
-      user.verificationTokenExpiry = new Date(Date.now() + 10 * 60 * 1000);
-      await user.save();
-
-      const url = new URL(req.url);
-      const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
-      const forwardedProto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
-      const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : url.origin;
-
-      const isInvitedMember =
-        Boolean(user.workspaceId) && user.workspaceId.toString() !== user._id.toString();
-
-      try {
-        if (isInvitedMember) {
-          await sendMemberInviteEmail(user.email, user.name, user.role, newToken, origin);
-        } else {
-          await sendVerificationEmail(user.email, user.name, newToken, origin);
-        }
-      } catch (mailErr) {
-        console.error("VERIFY RESEND EMAIL ERROR:", mailErr);
-        return NextResponse.json(
-          { error: "Verification link expired, but failed to send new email." },
-          { status: 500 }
-        );
-      }
-
-      return NextResponse.json(
-        {
-          error:
-            "Your verification link expired (10m limit). A fresh verification link has been sent to your email!",
-        },
-        { status: 410 }
-      );
-    }
-
-    if (typeof password === "string" && password.length > 0) {
-      if (!isStrongPassword(password)) {
+      // Brand-new user accepting workspace invite -> require strong password
+      if (!password || !isStrongPassword(password)) {
         return NextResponse.json(
           { error: "Password must be 6+ chars with at least 1 letter, 1 number & 1 special character." },
           { status: 400 }
         );
       }
-      user.password = await hashPassword(password);
-    }
 
-    user.isVerified = true;
-    user.verificationToken = undefined;
-    user.verificationTokenExpiry = undefined;
-    await user.save();
-    await ensureUserWorkspaces(user);
+      const hashedPassword = await hashPassword(password);
+      const newUser = await User.create({
+        name: invite.name,
+        email: invite.email,
+        password: hashedPassword,
+        role: invite.role,
+        workspaceId: invite.workspaceId,
+        activeWorkspaceId: invite.workspaceId,
+        workspaces: [{ workspaceId: invite.workspaceId, role: invite.role, joinedAt: new Date() }],
+        isSuperAdmin: false,
+        isVerified: true,
+      });
 
-    if (password) {
+      const clerkCreated = await ensureClerkUser({
+        email: newUser.email,
+        name: newUser.name,
+        password,
+        role: invite.role,
+        workspaceId: invite.workspaceId.toString(),
+      });
+      if (clerkCreated) {
+        await User.updateOne({ _id: newUser._id }, { $set: { clerkId: clerkCreated.id } });
+      }
+
+      invite.status = "accepted";
+      await invite.save();
+
       const authJwt = jwt.sign(
-        { userId: user._id, role: user.role || "admin", workspaceId: user.workspaceId || user._id },
+        { userId: newUser._id, role: invite.role, workspaceId: invite.workspaceId },
         process.env.JWT_SECRET!,
         { expiresIn: "7d" }
       );
+
       const response = NextResponse.json({
-        message: "Email verified & password set successfully! Signing you in...",
+        message: "Account activated & joined workspace! Signing you in...",
         autoLogin: true,
       });
       response.cookies.set("token", authJwt, {
@@ -205,7 +168,7 @@ export async function POST(req: Request) {
         path: "/",
         maxAge: 60 * 60 * 24 * 7,
       });
-      response.cookies.set("active_workspace_id", (user.activeWorkspaceId || user.workspaceId || user._id).toString(), {
+      response.cookies.set("active_workspace_id", invite.workspaceId.toString(), {
         path: "/",
         httpOnly: false,
         sameSite: "lax",
@@ -213,14 +176,46 @@ export async function POST(req: Request) {
       });
       return response;
     }
-    return NextResponse.json(
-      {
-        message: "Email verified successfully! You can now sign in.",
-      },
-      { status: 200 }
-    );
+
+    // 2. Self-registered email verification link
+    const user = token ? await User.findOne({ verificationToken: token }) : null;
+    if (!user) {
+      return NextResponse.json(
+        {
+          expiredOrRevoked: true,
+          error:
+            "This verification or invitation link is invalid, expired, or revoked. Please ask your workspace Admin/Manager to re-invite you or share a new link.",
+        },
+        { status: 410 }
+      );
+    }
+
+    if (!user.verificationTokenExpiry || new Date() > new Date(user.verificationTokenExpiry)) {
+      return NextResponse.json(
+        {
+          expiredOrRevoked: true,
+          error:
+            "Your verification link has expired (10-minute limit). Please ask your workspace Admin/Manager to re-invite you or sign in to request a fresh link.",
+        },
+        { status: 410 }
+      );
+    }
+
+    if (checkOnly) {
+      return NextResponse.json({ validSelfVerify: true, email: user.email });
+    }
+
+    user.isVerified = true;
+    user.verificationToken = undefined;
+    user.verificationTokenExpiry = undefined;
+    await user.save();
+    await ensureUserWorkspaces(user);
+
+    return NextResponse.json({
+      message: "Email verified successfully! You can now sign in.",
+    });
   } catch (error) {
     console.error("VERIFY EMAIL ERROR:", error);
-    return NextResponse.json({ error: "Server error during email verification" }, { status: 500 });
+    return NextResponse.json({ error: "Server error during verification" }, { status: 500 });
   }
 }
