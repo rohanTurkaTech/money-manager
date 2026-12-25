@@ -74,7 +74,7 @@ export async function getAuthSession(): Promise<AuthSession | null> {
             dbUser.isVerified = true;
             needsSave = true;
           }
-          if (needsSave) await dbUser.save();
+          if (needsSave) await User.updateOne({ _id: dbUser._id }, { $set: { clerkId: dbUser.clerkId, isVerified: true } });
         } else if (primaryEmail) {
           const displayName =
             [clerkProfile.firstName, clerkProfile.lastName].filter(Boolean).join(" ").trim() ||
