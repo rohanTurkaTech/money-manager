@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 interface Transaction {
@@ -72,7 +71,7 @@ function EnterpriseBreakdownCard({
   const activeItem = segments.find((s) => s.label === hovered);
 
   return (
-    <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-6 flex flex-col justify-between space-y-5">
+    <div className="bg-white border border-stone-200/80 rounded-2xl p-6 flex flex-col justify-between space-y-5">
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-base font-bold text-stone-800">{title}</h2>
@@ -340,29 +339,17 @@ export default function AnalyticsPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F3F4F1] text-stone-800 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-6xl mx-auto space-y-6">
-        {/* Top Header + Instant Date Range Filter Bar */}
-        <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h1 className="text-xl font-bold text-stone-800">
-                📊 Complete Financial Visual Analytics
-              </h1>
-              <p className="text-xs text-stone-500 mt-1">
-                Category-wise breakdown of Income sources, Expense categories, and Payment modes.
-              </p>
-            </div>
-            <Link
-              href="/"
-              className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition"
-            >
-              ← Back to Dashboard
-            </Link>
-          </div>
+    <div className="min-h-screen bg-[#F8FAFC] text-stone-800 px-4 py-6 sm:px-6 lg:px-9 lg:py-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6">
+        <header>
+          <p className="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-teal-700">Workspace insights</p>
+          <h1 className="text-2xl font-bold tracking-tight text-stone-800 sm:text-3xl">Financial analytics</h1>
+          <p className="mt-1.5 text-sm text-stone-500">Category-wise breakdown of income sources, expense categories, and payment modes.</p>
+        </header>
 
-          {/* Date Filter Pills + Custom Range Picker */}
-          <div className="pt-3 border-t border-stone-200/80 flex flex-wrap items-center justify-between gap-3">
+        {/* Date Filter Pills + Custom Range Picker */}
+        <section className="rounded-2xl border border-stone-200/80 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {presetOptions.map((opt) => (
                 <button
@@ -404,11 +391,11 @@ export default function AnalyticsPage() {
               </div>
             )}
           </div>
-        </div>
+        </section>
 
         {/* 4 Executive Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
+          <div className="bg-white border border-stone-200/80 rounded-2xl p-5">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Total Balance
             </p>
@@ -421,7 +408,7 @@ export default function AnalyticsPage() {
             </p>
           </div>
 
-          <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
+          <div className="bg-white border border-stone-200/80 rounded-2xl p-5">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Total Income ({incomeTx.length})
             </p>
@@ -430,7 +417,7 @@ export default function AnalyticsPage() {
             </p>
           </div>
 
-          <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
+          <div className="bg-white border border-stone-200/80 rounded-2xl p-5">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Total Expense ({expenseTx.length})
             </p>
@@ -439,7 +426,7 @@ export default function AnalyticsPage() {
             </p>
           </div>
 
-          <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
+          <div className="bg-white border border-stone-200/80 rounded-2xl p-5">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Net Savings Rate
             </p>
@@ -474,7 +461,7 @@ export default function AnalyticsPage() {
 
         {/* Income & Spending by Payment Mode Side-by-Side */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-6 space-y-4">
+          <div className="bg-white border border-stone-200/80 rounded-2xl p-6 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-stone-800">
@@ -530,7 +517,7 @@ export default function AnalyticsPage() {
             )}
           </div>
 
-          <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-6 space-y-4">
+          <div className="bg-white border border-stone-200/80 rounded-2xl p-6 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-stone-800">

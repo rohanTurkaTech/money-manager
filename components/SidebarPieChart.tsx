@@ -58,7 +58,7 @@ export default function SidebarPieChart({
           <div
             className={
               "w-12 h-12 rounded-full flex flex-col items-center justify-center text-center " +
-              (darkMode ? "bg-slate-900 text-slate-100" : "bg-[#FAF9F6] text-stone-800")
+              (darkMode ? "bg-slate-900 text-slate-100" : "bg-white text-stone-800")
             }
           >
             <span className="text-[10px] font-bold leading-none">{incomePct}%</span>

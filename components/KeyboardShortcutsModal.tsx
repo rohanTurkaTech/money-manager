@@ -30,8 +30,8 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: ["Ctrl / Cmd", "K"], description: "Open Command Search Bar (Income, Expense & Navigation)" },
       { keys: ["S"], description: "Open / close this searchable Keyboard Shortcuts guide" },
-      { keys: ["Opt / Alt", "K"], description: "Open Money Manager AI Chat Assistant" },
-      { keys: ["Opt / Alt", "V"], description: "Start / stop Hey MM Voice Assistant" },
+      { keys: ["Opt / Alt", "K"], description: "Open Money Manager AI Assistant" },
+      { keys: ["Opt / Alt", "V"], description: "Start / stop continuous Hinglish voice chat with AI Assistant" },
       { keys: ["Esc"], description: "Dismiss active dialog, search bar, or modal" },
     ],
   },
@@ -51,6 +51,14 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: ["Opt / Alt", "M"], description: "Go to Team Members page" },
       { keys: ["Opt / Alt", "H"], description: "Go to Edit & Activity History (Audit Logs)" },
+      { keys: ["Opt / Alt", "D"], description: "Open Dashboard and focus its navigation link" },
+      { keys: ["Opt / Alt", "T"], description: "Open transaction history" },
+      { keys: ["Opt / Alt", "A"], description: "Open the Add Transaction page" },
+      { keys: ["⌘ / Ctrl", "K"], description: "Focus the sidebar page search" },
+      { keys: ["Opt / Alt", "P"], description: "Open your personal profile" },
+      { keys: ["Opt / Alt", "1–9 / 0"], description: "Switch to workspaces 1 through 10" },
+      { keys: ["Opt / Alt", "Shift", "1–9 / 0"], description: "Switch to workspaces 11 through 20" },
+      { keys: ["Opt / Alt", "Shift", "L"], description: "Log out after confirmation" },
       { keys: ["Opt / Alt", "B"], description: "Back to Dashboard (from Members, Analytics, or Audit Logs)" },
       { keys: ["Opt / Alt", "S"], description: "Collapse / expand left sidebar" },
     ],
@@ -134,6 +142,41 @@ const COMMAND_ACTIONS: CommandAction[] = [
     keywords: "audit logs history activity edits deletes",
     buttonMatchText: "Edit & Activity History",
     route: "/audit-logs",
+  },
+  {
+    id: "nav-auth-system",
+    label: "View Auth System & Device Fingerprints",
+    category: "Navigation",
+    shortcutHint: "Security",
+    keywords: "auth security fingerprint device login sign in access history",
+    route: "/auth-system",
+  },
+  {
+    id: "nav-profile",
+    label: "Open My Profile",
+    category: "Navigation",
+    shortcutHint: "Alt + P",
+    keywords: "profile account name email details personal",
+    buttonMatchText: "My profile",
+    route: "/profile",
+  },
+  {
+    id: "nav-export",
+    label: "Export Workspace CSV",
+    category: "Navigation",
+    shortcutHint: "Export",
+    keywords: "export download csv statement transactions",
+    buttonMatchText: "Export CSV",
+    route: "/export",
+  },
+  {
+    id: "nav-settings",
+    label: "Open Workspace Settings",
+    category: "Navigation",
+    shortcutHint: "Settings",
+    keywords: "settings preferences theme dark mode shortcut",
+    buttonMatchText: "Settings",
+    route: "/settings",
   },
 ];
 
@@ -301,7 +344,7 @@ export default function KeyboardShortcutsModal() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl rounded-2xl bg-[#FAF9F6] border border-stone-200 shadow-2xl overflow-hidden text-stone-800"
+            className="w-full max-w-xl rounded-2xl bg-white border border-stone-200 shadow-2xl overflow-hidden text-stone-800"
           >
             <div className="px-4 py-3 border-b border-stone-200 flex items-center gap-2.5 bg-white">
               <span className="text-teal-700 font-bold text-sm">⌘K</span>
@@ -406,7 +449,7 @@ export default function KeyboardShortcutsModal() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl rounded-2xl bg-[#FAF9F6] border border-stone-200 shadow-2xl overflow-hidden text-stone-800"
+            className="w-full max-w-2xl rounded-2xl bg-white border border-stone-200 shadow-2xl overflow-hidden text-stone-800"
           >
             <div className="px-5 py-4 bg-teal-700 text-white flex items-center justify-between gap-3">
               <div>

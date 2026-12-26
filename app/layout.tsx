@@ -2,6 +2,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import KeyboardShortcutsModal from "@/components/KeyboardShortcutsModal";
 import FingerprintTracker from "@/components/FingerprintTracker";
+import AppChrome from "@/components/AppChrome";
 
 export const metadata = {
   title: "Money Manager | Smart Finance Tracker",
@@ -21,7 +22,7 @@ export default function RootLayout({
         suppressHydrationWarning
         className="bg-slate-50 text-slate-900 antialiased"
       >
-        {children}
+        <AppChrome>{children}</AppChrome>
         <KeyboardShortcutsModal />
         <FingerprintTracker />
       </body>

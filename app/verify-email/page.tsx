@@ -141,8 +141,8 @@ function VerifyEmailContent() {
     }
   };
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F3F4F1] px-4">
-      <div className="max-w-md w-full bg-[#FAF9F6] border border-stone-200 rounded-2xl shadow-sm p-8 text-center space-y-4">
+    <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] px-4">
+      <div className="max-w-md w-full bg-white border border-stone-200 rounded-2xl shadow-sm p-8 text-center space-y-4">
         <div className="text-4xl">
           {status === "checking" && "⏳"}
           {status === "ready" && (needsPasswordForm ? "🔐" : isExistingUser ? "🤝" : "✉️")}

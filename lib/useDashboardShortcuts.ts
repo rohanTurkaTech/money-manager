@@ -7,7 +7,6 @@ interface UseDashboardShortcutsProps {
   selectedTxIndex: number;
   setSelectedTxIndex: React.Dispatch<React.SetStateAction<number>>;
   setFormData: React.Dispatch<React.SetStateAction<any>>;
-  setSidebarCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   canAddOrEdit: boolean;
   canDelete: boolean;
   canManageMembers?: boolean;
@@ -23,7 +22,6 @@ export function useDashboardShortcuts({
   selectedTxIndex,
   setSelectedTxIndex,
   setFormData,
-  setSidebarCollapsed,
   canAddOrEdit,
   canDelete,
   canManageMembers = false,
@@ -75,13 +73,6 @@ export function useDashboardShortcuts({
         e.preventDefault();
         e.stopPropagation();
         if (canManageMembers) pushRoute("/audit-logs");
-        return;
-      }
-
-      if (e.altKey && (e.code === "KeyS" || e.key.toLowerCase() === "s" || e.key === "ß")) {
-        e.preventDefault();
-        e.stopPropagation();
-        setSidebarCollapsed((prev) => !prev);
         return;
       }
 

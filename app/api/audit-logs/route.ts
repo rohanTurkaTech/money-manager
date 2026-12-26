@@ -25,15 +25,21 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const requestedWsFilter = searchParams.get("workspaceId");
+    const requestedAction = searchParams.get("action");
 
     await connectDB();
 
     // Master Admin sees all workspaces (or filtered workspace if selected); normal workspace admins/managers see ONLY their active workspace
-    const logFilter = isMasterAdmin
+    const workspaceFilter = isMasterAdmin
       ? requestedWsFilter && requestedWsFilter !== "ALL"
         ? { workspaceId: requestedWsFilter }
         : {}
       : { workspaceId: session.workspaceId };
+    const logFilter = requestedAction === "AUTH"
+      ? { ...workspaceFilter, action: "AUTH" }
+      : requestedAction === "ACTIVITY"
+        ? { ...workspaceFilter, action: { $ne: "AUTH" } }
+        : workspaceFilter;
 
     const [rawLogs, allWorkspaces, members] = await Promise.all([
       AuditLog.find(logFilter).sort({ createdAt: -1 }).limit(250).lean(),
@@ -119,11 +125,12 @@ export async function DELETE(req: Request) {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
     const clearAll = searchParams.get("all") === "true";
+    const workspaceFilter = isMasterAdmin ? {} : { workspaceId: session.workspaceId };
 
     await connectDB();
 
     if (clearAll) {
-      await AuditLog.deleteMany(isMasterAdmin ? {} : { workspaceId: session.workspaceId });
+      await AuditLog.deleteMany({ ...workspaceFilter, action: { $ne: "AUTH" } });
       return NextResponse.json({ message: "All audit logs cleared" }, { status: 200 });
     }
 
@@ -132,7 +139,7 @@ export async function DELETE(req: Request) {
     }
 
     const deleted = await AuditLog.findOneAndDelete(
-      isMasterAdmin ? { _id: id } : { _id: id, workspaceId: session.workspaceId }
+      { ...workspaceFilter, _id: id, action: { $ne: "AUTH" } }
     );
 
     if (!deleted) {

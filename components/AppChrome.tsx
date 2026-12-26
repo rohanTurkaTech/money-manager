@@ -1,0 +1,279 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useClerk, useUser } from "@clerk/nextjs";
+import AiExpenseChatbot from "@/components/AiExpenseChatbot";
+import MoneyManagerLogo from "@/components/MoneyManagerLogo";
+import WorkspaceSwitcher from "@/components/WorkspaceSwitcher";
+import ConfirmModal from "@/components/ConfirmModal";
+import type { VoiceExtractedData } from "@/components/VoiceTransactionButton";
+
+type Profile = { name: string; email: string; role?: string; authProvider?: string; isSuperAdmin?: boolean };
+type IconName = "dashboard" | "search" | "team" | "transactions" | "analytics" | "history" | "fingerprint" | "export" | "settings" | "profile" | "theme" | "more";
+
+type RouteItem = { label: string; href: string; icon: IconName; shortcut?: string; privileged?: boolean };
+
+const routeGroups: { label: string; items: RouteItem[] }[] = [
+  { label: "Finance", items: [
+    { label: "Dashboard", href: "/", icon: "dashboard", shortcut: "Option+D" },
+    { label: "Transactions", href: "/transactions", icon: "transactions", shortcut: "Option+T" },
+    { label: "Analytics", href: "/analytics", icon: "analytics" },
+  ] },
+  { label: "Collaboration", items: [
+    { label: "Members & roles", href: "/members", icon: "team", privileged: true },
+  ] },
+  { label: "System", items: [
+    { label: "Edit & activity history", href: "/audit-logs", icon: "history", privileged: true },
+    { label: "Auth system · fingerprints", href: "/auth-system", icon: "fingerprint", privileged: true },
+    { label: "CSV export", href: "/export", icon: "export" },
+  ] },
+];
+
+function SidebarIcon({ name, size = 19 }: { name: IconName; size?: number }) {
+  let drawing: ReactNode = null;
+  switch (name) {
+    case "dashboard": drawing = <><path d="m3.5 10.5 8.5-7 8.5 7" /><path d="M5.5 9.5v10h5v-6h3v6h5v-10" /></>; break;
+    case "search": drawing = <><circle cx="10.8" cy="10.8" r="6.7" /><path d="m16 16 4.5 4.5" /></>; break;
+    case "team": drawing = <><circle cx="9" cy="8" r="3.3" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5a3.2 3.2 0 0 1 0 6.2M17 14a5.2 5.2 0 0 1 4.5 5.2" /></>; break;
+    case "transactions": drawing = <><path d="M6 3.5h9l4 4V20H6z" /><path d="M14.5 3.5v4h4M9 12h7M9 16h7" /></>; break;
+    case "analytics": drawing = <><path d="M4 20V11M10 20V5M16 20v-8M22 20H2" /></>; break;
+    case "history": drawing = <><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" /><path d="M3 3v5h5M12 7v5l3.5 2" /></>; break;
+    case "fingerprint": drawing = <><path d="M12 3a7 7 0 0 0-7 7v2M8 21c2-2 2-5 2-8M16 21c-1.5-2.2-1.5-6-1.5-9a2.5 2.5 0 0 0-5 0M19 18c-.5-1.5-.5-4-.5-7a6.5 6.5 0 0 0-13 0v1" /></>; break;
+    case "export": drawing = <><path d="M12 3v12M7 10l5 5 5-5M4 17v4h16v-4" /></>; break;
+    case "settings": drawing = <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 1.1 1.9-2 2-1.9-1.1a8 8 0 0 1-2 .8L14 21h-4l-.6-2.4a8 8 0 0 1-2-.8l-1.9 1.1-2-2L4.6 15a8 8 0 0 1-.8-2L1.5 12l2.3-1a8 8 0 0 1 .8-2L3.5 7l2-2 1.9 1.1a8 8 0 0 1 2-.8L10 3h4l.6 2.3a8 8 0 0 1 2 .8L18.5 5l2 2-1.1 2a8 8 0 0 1 .8 2l2.3 1-2.3 1a8 8 0 0 1-.8 2Z" /></>; break;
+    case "profile": drawing = <><circle cx="12" cy="8" r="3.5" /><path d="M4 21a8 8 0 0 1 16 0" /></>; break;
+    case "theme": drawing = <path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z" />; break;
+    case "more": drawing = <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>; break;
+  }
+  return <svg aria-hidden="true" viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">{drawing}</svg>;
+}
+
+function isTyping(target: EventTarget | null) {
+  return target instanceof HTMLElement && Boolean(
+    target.closest("input, textarea, select, [contenteditable='true'], [role='textbox']")
+  );
+}
+
+export default function AppChrome({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { signOut } = useClerk();
+  const { isSignedIn } = useUser();
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [dark, setDark] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [footerMenuOpen, setFooterMenuOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const footerMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const isAuthPage = /^\/(login|register|sign-in|sign-up|verify-email|verify-otp|forgot-password|reset-password|sso-callback)(\/|$)/.test(pathname);
+  const showSidebar = !isAuthPage;
+
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("mm_theme") === "dark";
+    setDark(savedTheme);
+    document.documentElement.dataset.theme = savedTheme ? "dark" : "light";
+    fetch("/api/auth/me?recordSso=0", { cache: "no-store", credentials: "include" })
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => {
+        if (data?.user) setProfile({ name: data.user.name, email: data.user.email, role: data.user.role, authProvider: data.user.authProvider, isSuperAdmin: data.user.isSuperAdmin });
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const closeMenu = (event: MouseEvent) => {
+      if (footerMenuRef.current && !footerMenuRef.current.contains(event.target as Node)) setFooterMenuOpen(false);
+    };
+    document.addEventListener("mousedown", closeMenu);
+    return () => document.removeEventListener("mousedown", closeMenu);
+  }, []);
+
+  useEffect(() => {
+    const syncTheme = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      setDark(Boolean(event.detail));
+      document.documentElement.dataset.theme = event.detail ? "dark" : "light";
+    };
+    window.addEventListener("mm:theme-change", syncTheme);
+    return () => window.removeEventListener("mm:theme-change", syncTheme);
+  }, []);
+
+  const requestLogout = useCallback(() => setConfirmLogout(true), []);
+  const completeLogout = useCallback(async () => {
+    setLoggingOut(true);
+    try {
+      const clerkSession = Boolean(isSignedIn) || profile?.authProvider === "clerk" || Boolean((window as Window & { Clerk?: { session?: unknown } }).Clerk?.session);
+      sessionStorage.clear();
+      await fetch("/api/auth/logout", { method: "POST" });
+      if (clerkSession) {
+        await signOut({ redirectUrl: "/login" });
+        return;
+      }
+    } catch {}
+    window.location.replace("/login");
+  }, [isSignedIn, profile?.authProvider, signOut]);
+
+  useEffect(() => {
+    const onLogoutRequest = () => requestLogout();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || isTyping(event.target)) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCollapsed(false);
+        setSearchQuery("");
+        window.setTimeout(() => searchRef.current?.focus(), 50);
+      }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === "KeyD") {
+        event.preventDefault();
+        setCollapsed(false);
+        setSearchQuery("");
+        router.push("/");
+        window.setTimeout(() => document.querySelector<HTMLElement>('[data-nav-href="/"]')?.focus(), 0);
+      }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === "KeyT") {
+        event.preventDefault();
+        router.push("/transactions");
+      }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === "KeyA") {
+        event.preventDefault();
+        router.push("/transactions/new");
+      }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === "KeyP") {
+        event.preventDefault();
+        router.push("/profile");
+      }
+      if (event.altKey && event.shiftKey && (event.code === "KeyL" || event.key.toLowerCase() === "l")) {
+        event.preventDefault();
+        requestLogout();
+      }
+      if (event.altKey && !event.shiftKey && event.code === "KeyS" && showSidebar) {
+        event.preventDefault();
+        setCollapsed((current) => !current);
+      }
+    };
+    window.addEventListener("mm:request-logout", onLogoutRequest);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("mm:request-logout", onLogoutRequest);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [requestLogout, router, showSidebar]);
+
+  const toggleTheme = () => {
+    const next = !dark;
+    setDark(next);
+    localStorage.setItem("mm_theme", next ? "dark" : "light");
+    document.documentElement.dataset.theme = next ? "dark" : "light";
+    window.dispatchEvent(new CustomEvent("mm:theme-change", { detail: next }));
+  };
+
+  const canSeeRoute = (item: RouteItem) => !item.privileged || profile?.isSuperAdmin || ["admin", "manager"].includes(profile?.role || "");
+  const normalizeSearch = (value: string) => value.toLowerCase().replace(/option|⌥/g, "alt").replace(/command|⌘/g, "meta").replace(/[\s+]/g, "");
+  const matchesItemSearch = (item: RouteItem) => {
+    const query = normalizeSearch(searchQuery.trim());
+    return !query || [item.label, item.href, item.shortcut || ""].some((value) => normalizeSearch(value).includes(query));
+  };
+  const matchesGroupSearch = (label: string) => !searchQuery.trim() || label.toLowerCase().includes(searchQuery.trim().toLowerCase());
+  const visibleRoutes = routeGroups.flatMap((group) => group.items.filter((item) => canSeeRoute(item) && (matchesGroupSearch(group.label) || matchesItemSearch(item))));
+
+  const routeLink = (item: RouteItem, compact = false) => {
+    const active = item.href === "/" ? pathname === "/" : pathname === item.href;
+    return <Link key={item.href} href={item.href} data-nav-href={item.href} title={compact ? item.label : undefined} aria-current={active ? "page" : undefined} className={`workspace-nav-link ${active ? "workspace-nav-link-active" : ""} ${compact ? "workspace-nav-link-collapsed" : ""}`} onClick={() => { setMobileOpen(false); setSearchQuery(""); }}>
+      <span className="workspace-nav-icon"><SidebarIcon name={item.icon} /></span>{!collapsed && <span>{item.label}</span>}
+    </Link>;
+  };
+
+  return (
+    <>
+      {showSidebar ? <div className={`workspace-frame ${dark ? "workspace-frame-dark" : ""}`}>
+        {mobileOpen && <button aria-label="Close navigation" className="workspace-backdrop" onClick={() => setMobileOpen(false)} />}
+        <aside className={`workspace-sidebar ${collapsed ? "workspace-sidebar-collapsed" : ""} ${mobileOpen ? "workspace-sidebar-open" : ""}`}>
+          <div className="workspace-sidebar-top">
+            <div className="workspace-brand-row">
+              <Link href="/" className="workspace-brand" onClick={() => { setMobileOpen(false); setSearchQuery(""); }}>
+                <MoneyManagerLogo size={40} />
+                {!collapsed && <span><strong>Money Manager</strong><small>AI finance workspace</small></span>}
+              </Link>
+              <button className="workspace-collapse" onClick={() => setCollapsed((current) => !current)} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "›" : "‹"}</button>
+            </div>
+            <label className={`workspace-command ${collapsed ? "workspace-command-hidden" : ""}`}>
+              <SidebarIcon name="search" size={16} />
+              <input ref={searchRef} value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search pages or shortcuts" aria-label="Search pages by name or shortcut" aria-keyshortcuts="Control+K Meta+K" />
+              <kbd>⌘ K</kbd>
+            </label>
+          </div>
+
+          <nav className="workspace-nav" aria-label="Money Manager navigation">
+            {routeGroups.map((group) => {
+              const items = group.items.filter((item) => canSeeRoute(item) && (matchesGroupSearch(group.label) || matchesItemSearch(item)));
+              if (!items.length) return null;
+              return <section className="workspace-nav-group" key={group.label} aria-label={group.label}>
+                {!collapsed && <p className="workspace-nav-caption">{group.label}</p>}
+                {items.map((item) => routeLink(item, collapsed))}
+              </section>;
+            })}
+            {visibleRoutes.length === 0 && <p className="px-3 py-4 text-xs text-stone-400">No matching pages.</p>}
+          </nav>
+
+          <div className="workspace-sidebar-bottom">
+            <WorkspaceSwitcher darkMode={dark} collapsed={collapsed} openUpward onSwitched={() => window.location.reload()} />
+            <div className="workspace-footer-row">
+              <Link href="/profile" className="workspace-profile-mini" title="Open profile · Option+P" onClick={() => setMobileOpen(false)}>
+              <span className="workspace-avatar">{profile?.name?.slice(0, 1).toUpperCase() || "M"}</span>
+              {!collapsed && <span className="workspace-profile-copy">
+                <span className="workspace-profile-heading"><strong>{profile?.name || "Your profile"}</strong>{profile?.role && <span className="workspace-role-badge">{profile.role}</span>}</span>
+                <small>{profile?.email || "Manage account details"}</small>
+              </span>}
+              </Link>
+              <div className="workspace-footer-actions">
+                <button type="button" className={`workspace-theme-toggle ${dark ? "is-dark" : ""}`} onClick={toggleTheme} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}><SidebarIcon name="theme" size={17} /></button>
+                <Link href="/settings" aria-label="Settings" title="Settings" className={`workspace-sidebar-setting ${pathname === "/settings" ? "workspace-sidebar-setting-active" : ""}`} onClick={() => setMobileOpen(false)}><SidebarIcon name="settings" size={17} /></Link>
+                <div className="workspace-more-wrap" ref={footerMenuRef}>
+                  <button type="button" className="workspace-footer-more" aria-label="More account options" aria-expanded={footerMenuOpen} title="More options" onClick={() => setFooterMenuOpen((open) => !open)}><SidebarIcon name="more" size={18} /></button>
+                  {footerMenuOpen && <div className="workspace-more-menu"><button type="button" onClick={() => { setFooterMenuOpen(false); requestLogout(); }}>Log out <span>⌥ ⇧ L</span></button></div>}
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <main className="workspace-main" key={pathname}>
+          <div className="workspace-mobile-header">
+            <button onClick={() => { setCollapsed(false); setMobileOpen(true); }} aria-label="Open navigation">☰</button>
+            <span>Money Manager</span>
+            <Link href="/profile" aria-label="Open profile">{profile?.name?.slice(0, 1).toUpperCase() || "M"}</Link>
+          </div>
+          {children}
+        </main>
+      </div> : children}
+      {showSidebar && <AiExpenseChatbot
+        darkMode={dark}
+        showTrigger={pathname !== "/"}
+        onTransactionAdded={() => window.dispatchEvent(new Event("mm:transactions-refresh"))}
+        onVoiceExtracted={(transcript, data: VoiceExtractedData) => {
+          const detail = { transcript, data };
+          try { sessionStorage.setItem("mm_voice_draft", JSON.stringify(detail)); } catch {}
+          if (pathname !== "/transactions/new") router.push("/transactions/new");
+          window.dispatchEvent(new CustomEvent("mm:voice-transaction-extracted", { detail }));
+        }}
+        onVoiceConfirmSave={() => window.dispatchEvent(new Event("mm:voice-transaction-saved"))}
+      />}
+      <ConfirmModal
+        open={confirmLogout}
+        title="Log out of Money Manager?"
+        message="You will be signed out of this account. You can sign back in at any time."
+        confirmLabel={loggingOut ? "Logging out…" : "Log out"}
+        variant="danger"
+        onConfirm={() => { if (!loggingOut) void completeLogout(); }}
+        onCancel={() => setConfirmLogout(false)}
+      />
+    </>
+  );
+}

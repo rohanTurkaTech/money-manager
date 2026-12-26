@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 
 interface WorkspaceOption {
   _id: string;
@@ -27,7 +26,6 @@ const BADGE_STYLES: Record<string, string> = {
   CREATE: "bg-teal-100 text-teal-800 border-teal-200",
   UPDATE: "bg-amber-100 text-amber-800 border-amber-200",
   DELETE: "bg-rose-100 text-rose-800 border-rose-200",
-  AUTH: "bg-indigo-100 text-indigo-800 border-indigo-200",
 };
 
 export default function AuditLogsPage() {
@@ -42,6 +40,8 @@ export default function AuditLogsPage() {
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [clearingAll, setClearingAll] = useState(false);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
 
   const isAdmin = currentRole === "admin" || isMasterAdmin;
 
@@ -60,7 +60,7 @@ export default function AuditLogsPage() {
   useEffect(() => {
     const loadLogs = async () => {
       try {
-        const res = await fetch("/api/audit-logs", { cache: "no-store" });
+        const res = await fetch("/api/audit-logs?action=ACTIVITY", { cache: "no-store" });
         if (res.status === 401 || res.status === 403) {
           router.replace("/");
           return;
@@ -93,7 +93,7 @@ export default function AuditLogsPage() {
 
   const handleClearAllLogs = async () => {
     if (!isAdmin || logs.length === 0) return;
-    if (!window.confirm("Are you sure you want to permanently clear all audit history logs?")) return;
+    if (!window.confirm("Are you sure you want to permanently clear all activity history records?")) return;
     setClearingAll(true);
     try {
       const res = await fetch("/api/audit-logs?all=true", { method: "DELETE" });
@@ -108,13 +108,17 @@ export default function AuditLogsPage() {
     const matchesWs = !isMasterAdmin || selectedWorkspaceId === "ALL" ? true : l.workspaceId === selectedWorkspaceId;
     return matchesAction && matchesWs;
   });
+  const pageCount = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const visibleLogs = filteredLogs.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   return (
-    <div className="min-h-screen bg-[#F3F4F1] text-stone-800 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
+    <div className="min-h-screen bg-[#F8FAFC] text-stone-800 px-4 py-6 sm:px-6 lg:px-9 lg:py-8">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6">
+        <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-teal-700">Workspace activity</p>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-bold text-stone-800">📜 Edit & Activity History</h1>
+              <h1 className="text-2xl font-bold tracking-tight text-stone-800 sm:text-3xl">Edit & activity history</h1>
               <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-teal-100 text-teal-800 border border-teal-200">
                 {isMasterAdmin ? "Global View (All Workspaces)" : activeWorkspaceName || "Active Workspace"}
               </span>
@@ -125,58 +129,52 @@ export default function AuditLogsPage() {
                 : `Showing activity strictly for ${activeWorkspaceName || "your current workspace"}.`}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            {isAdmin && logs.length > 0 && (
-              <button
-                type="button"
-                disabled={clearingAll}
-                onClick={handleClearAllLogs}
-                className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-xl transition disabled:opacity-50 cursor-pointer"
-              >
-                {clearingAll ? "Clearing..." : "Clear All History"}
-              </button>
-            )}
-            <Link
-              href="/"
-              className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition"
+          {isAdmin && logs.length > 0 && (
+            <button
+              type="button"
+              disabled={clearingAll}
+              onClick={handleClearAllLogs}
+              className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-xl transition disabled:opacity-50 cursor-pointer"
             >
-              ← Back to Dashboard
-            </Link>
-          </div>
-        </div>
+              {clearingAll ? "Clearing..." : "Clear activity history"}
+            </button>
+          )}
+        </header>
 
-        <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5 space-y-4">
+        <div className="bg-white border border-stone-200/80 rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-bold text-stone-800">History Records ({filteredLogs.length})</h2>
               {isMasterAdmin && availableWorkspaces.length > 0 && (
-                <select
-                  value={selectedWorkspaceId}
-                  onChange={(e) => setSelectedWorkspaceId(e.target.value)}
-                  className="px-2.5 py-1 text-xs font-semibold rounded-lg border border-stone-300 bg-white text-stone-700 outline-none cursor-pointer"
-                >
-                  <option value="ALL">All Workspaces ({availableWorkspaces.length})</option>
-                  {availableWorkspaces.map((ws) => (
-                    <option key={ws._id} value={ws._id}>{ws.name}</option>
-                  ))}
-                </select>
+                <div className="relative min-w-48">
+                  <select
+                    value={selectedWorkspaceId}
+                    onChange={(e) => { setSelectedWorkspaceId(e.target.value); setPage(1); }}
+                    className="w-full appearance-none rounded-xl border border-stone-200 bg-white py-2 pl-3 pr-9 text-xs font-semibold text-stone-700 outline-none cursor-pointer focus:border-teal-500"
+                  >
+                    <option value="ALL">All Workspaces ({availableWorkspaces.length})</option>
+                    {availableWorkspaces.map((ws) => (
+                      <option key={ws._id} value={ws._id}>{ws.name}</option>
+                    ))}
+                  </select>
+                  <svg aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" /></svg>
+                </div>
               )}
             </div>
 
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
-                  { id: "ALL", label: "All" },
+                  { id: "ALL", label: "All activity" },
                   { id: "CREATE", label: "Added" },
                   { id: "UPDATE", label: "Edited" },
                   { id: "DELETE", label: "Deleted" },
-                  { id: "AUTH", label: "Security / Auth" },
                 ] as const
               ).map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActionFilter(tab.id)}
+                  onClick={() => { setActionFilter(tab.id); setPage(1); }}
                   className={
                     "px-3 py-1 text-xs font-semibold rounded-lg transition cursor-pointer " +
                     (actionFilter === tab.id ? "bg-teal-700 text-white" : "bg-stone-200/80 text-stone-700 hover:bg-stone-200")
@@ -194,7 +192,7 @@ export default function AuditLogsPage() {
             <p className="text-xs text-stone-500 py-8 text-center">No activity recorded yet.</p>
           ) : (
             <div className="divide-y divide-stone-200/80">
-              {filteredLogs.map((log) => (
+              {visibleLogs.map((log) => (
                 <div key={log._id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-1.5 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
@@ -238,6 +236,16 @@ export default function AuditLogsPage() {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+          {!loading && filteredLogs.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200/70 pt-3">
+              <p className="text-xs text-stone-500">Showing <strong className="text-stone-700">{(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredLogs.length)}</strong> of <strong className="text-stone-700">{filteredLogs.length}</strong> records</p>
+              <div className="flex items-center gap-2">
+                <button type="button" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">Previous</button>
+                <span className="min-w-20 text-center text-xs font-semibold tabular-nums text-stone-500">Page {currentPage} of {pageCount}</span>
+                <button type="button" disabled={currentPage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))} className="rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40">Next</button>
+              </div>
             </div>
           )}
         </div>

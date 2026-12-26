@@ -23,8 +23,10 @@ export interface VoiceExtractedData {
 interface VoiceTransactionButtonProps {
   darkMode: boolean;
   disabled?: boolean;
+  appearance?: "pill" | "mic";
   onExtracted: (transcript: string, data: VoiceExtractedData) => void;
   onConfirmSave?: () => void;
+  onConversationMessage?: (turn: { userText?: string; assistantText?: string }) => void;
   onStatusChange?: (
     info: { text: string; error: string; phase: string; micLevel: number; draftItems?: any[]; onStop: () => void } | null
   ) => void;
@@ -35,8 +37,10 @@ const GREETING_TEXT = "Ji sir, bataiye! Aaj main aapki kya help kar sakti hoon?"
 export default function VoiceTransactionButton({
   darkMode,
   disabled = false,
+  appearance = "pill",
   onExtracted,
   onConfirmSave,
+  onConversationMessage,
   onStatusChange,
 }: VoiceTransactionButtonProps) {
   const router = useRouter();
@@ -139,6 +143,12 @@ export default function VoiceTransactionButton({
 
   useEffect(() => {
     return () => stopAll();
+  }, [stopAll]);
+
+  useEffect(() => {
+    const stopVoiceSession = () => stopAll();
+    window.addEventListener("mm:stop-voice-assistant", stopVoiceSession);
+    return () => window.removeEventListener("mm:stop-voice-assistant", stopVoiceSession);
   }, [stopAll]);
 
   const playAudioAndThen = useCallback(
@@ -355,6 +365,10 @@ export default function VoiceTransactionButton({
             const retryMsg =
               json.error ||
               "Main aapki baat nahi samajh pa rahi hoon, kripya dobara aur spasht bataiye.";
+            onConversationMessage?.({
+              userText: String(json.transcript || priorText || "").trim(),
+              assistantText: retryMsg,
+            });
             playAudioAndThen(retryMsg, json.audioBase64, listenWithAutoStop);
             return;
           }
@@ -362,6 +376,7 @@ export default function VoiceTransactionButton({
           const spokenText = String(json.transcript || "").trim();
           const ext: VoiceExtractedData = json.extracted;
           const replyVoice = ext.spokenReply || "Done!";
+          onConversationMessage?.({ userText: spokenText, assistantText: replyVoice });
 
           historyRef.current = [
             ...historyRef.current.slice(-4),
@@ -458,7 +473,7 @@ export default function VoiceTransactionButton({
       setError("Microphone permission denied! Allow Microphone in browser settings.");
       stopAll();
     }
-  }, [onExtracted, onConfirmSave, playAudioAndThen, router, stopAll]);
+  }, [onConversationMessage, onExtracted, onConfirmSave, playAudioAndThen, router, stopAll]);
 
   const startAssistantSession = useCallback(async () => {
     if (disabled || activeRef.current) return;
@@ -492,8 +507,9 @@ export default function VoiceTransactionButton({
     setDraftItems([]);
     pendingDeleteIdRef.current = "";
     historyRef.current = [];
+    onConversationMessage?.({ assistantText: GREETING_TEXT });
     playAudioAndThen(GREETING_TEXT, greetingCacheRef.current, listenWithAutoStop);
-  }, [disabled, playAudioAndThen, listenWithAutoStop]);
+  }, [disabled, onConversationMessage, playAudioAndThen, listenWithAutoStop]);
 
   const handleToggleAssistant = () => {
     if (active) stopAll();
@@ -568,45 +584,38 @@ export default function VoiceTransactionButton({
   }, [wakeStandby, active, startAssistantSession]);
 
   return (
-    <div className="inline-flex items-center gap-1">
-<button
+    <button
         type="button"
         disabled={disabled}
         onClick={handleToggleAssistant}
-        title="Activate/Close Hey MM (Shortcut: Opt/Alt + V)"
-        className={
-          "shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition-all duration-200 cursor-pointer disabled:opacity-50 " +
-          (active
-            ? "bg-gradient-to-r from-rose-600 to-pink-600 text-white ring-2 ring-rose-500/40 shadow-md shadow-rose-500/30"
-            : "bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-md shadow-teal-600/25 hover:shadow-lg")
-        }
+        title={active ? "Stop voice conversation" : "Talk to Money Manager AI · Option+V"}
+        aria-label={active ? "Stop voice conversation" : "Start voice conversation"}
+        className={appearance === "mic"
+          ? "grid h-9 w-9 shrink-0 place-items-center rounded-xl border transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 " +
+            (active
+              ? "border-rose-500 bg-rose-50 text-rose-600 ring-2 ring-rose-500/20"
+              : darkMode
+                ? "border-slate-700 bg-slate-800 text-teal-300 hover:bg-slate-700"
+                : "border-stone-200 bg-stone-100 text-teal-700 hover:bg-teal-50")
+          : "shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition-all duration-200 cursor-pointer disabled:opacity-50 " +
+            (active
+              ? "bg-gradient-to-r from-rose-600 to-pink-600 text-white ring-2 ring-rose-500/40 shadow-md shadow-rose-500/30"
+              : "bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-md shadow-teal-600/25 hover:shadow-lg")}
       >
-        <span className="relative flex h-2 w-2">
-          <span
-            className={
-              "animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 " +
-              (active ? "bg-white" : "bg-emerald-200")
-            }
-          />
-          <span
-            className={
-              "relative inline-flex rounded-full h-2 w-2 " +
-              (active ? "bg-white" : "bg-emerald-200")
-            }
-          />
-        </span>
-        <span>
-          {!active
-            ? "🎙️ Hey MM"
-            : phase === "listening"
-            ? "Listening..."
-            : phase === "processing"
-            ? "Thinking..."
-            : phase === "speaking"
-            ? "Speaking..."
-            : "Stop"}
-        </span>
+        {appearance === "mic" ? (
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-4 w-4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="9" y="3" width="6" height="12" rx="3" />
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8" />
+          </svg>
+        ) : (
+          <>
+            <span className="relative flex h-2 w-2">
+              <span className={"animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 " + (active ? "bg-white" : "bg-emerald-200")} />
+              <span className={"relative inline-flex rounded-full h-2 w-2 " + (active ? "bg-white" : "bg-emerald-200")} />
+            </span>
+            <span>{!active ? "🎙️ Voice Assistant" : phase === "listening" ? "Listening..." : phase === "processing" ? "Thinking..." : phase === "speaking" ? "Speaking..." : "Stop"}</span>
+          </>
+        )}
       </button>
-    </div>
   );
 }

@@ -8,8 +8,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
   const pathname = usePathname();
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#F3F4F1] p-4">
-      <div className="w-full max-w-md bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-8 shadow-sm">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] p-4">
+      <div className="w-full max-w-md bg-white border border-stone-200/80 rounded-2xl p-8 shadow-sm">
         <div className="text-center mb-6">
           <div className="inline-flex justify-center mb-3">
             <MoneyManagerLogo size={52} />
@@ -28,7 +28,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
               href="/login"
               className={`py-2 text-sm font-semibold text-center rounded-lg transition ${
                 pathname === "/login"
-                  ? "bg-[#FAF9F6] text-stone-800 shadow-sm"
+                  ? "bg-white text-stone-800 shadow-sm"
                   : "text-stone-500 hover:text-stone-800"
               }`}
             >
@@ -38,7 +38,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
               href="/register"
               className={`py-2 text-sm font-semibold text-center rounded-lg transition ${
                 pathname === "/register"
-                  ? "bg-[#FAF9F6] text-stone-800 shadow-sm"
+                  ? "bg-white text-stone-800 shadow-sm"
                   : "text-stone-500 hover:text-stone-800"
               }`}
             >

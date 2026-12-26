@@ -343,7 +343,7 @@ DECISION RULES:
         await AuditLog.create({
           workspaceId: session.workspaceId,
           action: "CREATE",
-          summary: `Added ${created.type}: "${created.title}" (₹${created.amount}) via Hey MM Voice`,
+          summary: `Added ${created.type}: "${created.title}" (₹${created.amount}) via AI Assistant Voice`,
           afterData: `${created.title} • ₹${created.amount} • ${created.category} • ${created.paymentMode}`,
           actorName: session.name,
           actorRole: session.role,
@@ -366,7 +366,7 @@ DECISION RULES:
           await AuditLog.create({
             workspaceId: session.workspaceId,
             action: "DELETE",
-            summary: `Deleted ${toDel.type}: "${toDel.title}" (₹${toDel.amount}) via Hey MM Voice`,
+            summary: `Deleted ${toDel.type}: "${toDel.title}" (₹${toDel.amount}) via AI Assistant Voice`,
             beforeData: `${toDel.title} • ₹${toDel.amount} • ${toDel.category} • ${toDel.paymentMode}`,
             actorName: session.name,
             actorRole: session.role,
@@ -413,7 +413,7 @@ DECISION RULES:
             await AuditLog.create({
               workspaceId: session.workspaceId,
               action: "UPDATE",
-              summary: `Edited ${existing.type}: "${existing.title}" via Hey MM Voice`,
+              summary: `Edited ${existing.type}: "${existing.title}" via AI Assistant Voice`,
               beforeData: beforeSnap,
               afterData: `${existing.title} • ₹${existing.amount} • ${existing.category} • ${existing.paymentMode}`,
               actorName: session.name,

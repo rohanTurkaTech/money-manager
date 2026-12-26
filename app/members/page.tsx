@@ -2,9 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useCallback, useRef } from "react";
-import Link from "next/link";
 import ConfirmModal from "@/components/ConfirmModal";
-import WorkspaceSwitcher from "@/components/WorkspaceSwitcher";
 import { isValidEmail, isValidName, EMAIL_VALIDATION_ERROR } from "@/lib/validators";
 
 type Role = "admin" | "manager" | "employee" | "guest";
@@ -54,6 +52,8 @@ export default function MembersPage() {
     onConfirm: () => void;
   } | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number>(-1);
+  const [memberQuery, setMemberQuery] = useState("");
+  const [memberRoleFilter, setMemberRoleFilter] = useState<"all" | Role>("all");
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const roleSelectRefs = useRef<Record<string, HTMLSelectElement | null>>({});
@@ -97,13 +97,12 @@ export default function MembersPage() {
   }, []);
 
   useEffect(() => {
-    if (!loading && currentRole) {
-      const t = setTimeout(() => {
-        nameInputRef.current?.focus();
-      }, 80);
-      return () => clearTimeout(t);
-    }
-  }, [loading, currentRole]);
+    if (loading || typeof window === "undefined") return;
+    const targetId = window.location.hash.slice(1);
+    if (targetId !== "invite-form" && targetId !== "member-directory") return;
+    const timer = window.setTimeout(() => document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   const canRemoveTarget = useCallback(
     (targetRole: Role) => {
@@ -309,7 +308,7 @@ export default function MembersPage() {
 
   if (loading || !currentRole) {
     return (
-      <div className="min-h-screen bg-[#F3F4F1] flex items-center justify-center text-stone-600 text-sm font-medium">
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center text-stone-600 text-sm font-medium">
         Verifying access permissions...
       </div>
     );
@@ -318,6 +317,14 @@ export default function MembersPage() {
   const canAddMembers = currentRole === "admin" || currentRole === "manager";
   const assignableRoles: Role[] =
     currentRole === "admin" ? ["admin", "manager", "employee", "guest"] : ["employee", "guest"];
+
+  const visibleMembers = members.filter((member) => {
+    const matchesRole = memberRoleFilter === "all" || member.role === memberRoleFilter;
+    const matchesSearch = `${member.name} ${member.email}`.toLowerCase().includes(memberQuery.trim().toLowerCase());
+    return matchesRole && matchesSearch;
+  });
+  const pendingInvites = members.filter((member) => member.isVerified === false).length;
+  const managersAndAdmins = members.filter((member) => member.role === "admin" || member.role === "manager").length;
 
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -359,7 +366,7 @@ export default function MembersPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F3F4F1] text-stone-800 py-8 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-[#F8FAFC] text-stone-800 px-4 py-6 sm:px-6 lg:px-9 lg:py-8">
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 bg-stone-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2">
           <span className="text-teal-400">✓</span>
@@ -367,48 +374,45 @@ export default function MembersPage() {
         </div>
       )}
 
-      <div className="max-w-4xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6">
+        <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl font-bold text-stone-800">Team Members & Roles</h1>
-              <span className="px-2.5 py-0.5 text-xs font-bold uppercase rounded-lg bg-teal-100 text-teal-800">
-                Your Role: {currentRole}
-              </span>
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-teal-700">Workspace team</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Members & roles</h1>
+              <span className="rounded-full border border-teal-200 bg-teal-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-teal-800">{currentRole} access</span>
             </div>
-            <p className="text-xs text-stone-500 mt-1">
-              Shortcuts: ↑/↓ Form & List • ←/→ Move Fields/Roles • Enter Submit • Del Remove • Alt/Opt+B Back
-            </p>
+            <p className="mt-1.5 text-sm text-stone-500">Invite teammates and keep workspace permissions clear.</p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="w-60">
-              <WorkspaceSwitcher onSwitched={() => window.location.reload()} />
-            </div>
-            <Link
-              href="/"
-              className="px-4 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-xl transition shrink-0"
-            >
-              ← Back to Dashboard
-            </Link>
+          <div className="flex gap-2">
+            {canAddMembers && <button type="button" onClick={() => {
+              document.getElementById("invite-form")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              window.setTimeout(() => nameInputRef.current?.focus({ preventScroll: true }), 250);
+            }} className="rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-teal-800">+ Invite member</button>}
+            <button type="button" onClick={() => document.getElementById("member-directory")?.scrollIntoView({ behavior: "smooth", block: "start" })} className="rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-xs font-semibold text-stone-700 transition hover:bg-white">View team</button>
           </div>
-        </div>
+        </header>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {(["admin", "manager", "employee", "guest"] as Role[]).map((r) => (
-            <div
-              key={r}
-              className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-4 space-y-1.5"
-            >
-              <span className="inline-block px-2 py-0.5 text-[11px] font-bold uppercase rounded-md bg-stone-200/80 text-stone-800">
-                {r}
-              </span>
-              <p className="text-xs text-stone-600 leading-relaxed">{ROLE_PERMISSIONS[r]}</p>
-            </div>
-          ))}
-        </div>
+        <section className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-stone-200/80 bg-white p-4"><p className="text-[10px] font-bold uppercase tracking-[.13em] text-stone-400">Workspace members</p><p className="mt-2 text-2xl font-bold">{members.length}</p><p className="mt-1 text-xs text-stone-500">People with workspace access</p></div>
+          <div className="rounded-2xl border border-stone-200/80 bg-white p-4"><p className="text-[10px] font-bold uppercase tracking-[.13em] text-stone-400">Admins & managers</p><p className="mt-2 text-2xl font-bold">{managersAndAdmins}</p><p className="mt-1 text-xs text-stone-500">Members who can manage the team</p></div>
+          <div className="rounded-2xl border border-stone-200/80 bg-white p-4"><p className="text-[10px] font-bold uppercase tracking-[.13em] text-stone-400">Pending setup</p><p className="mt-2 text-2xl font-bold">{pendingInvites}</p><p className="mt-1 text-xs text-stone-500">Invitations waiting for account setup</p></div>
+        </section>
+
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-sm font-bold">Role permissions</h2><p className="mt-1 text-xs text-stone-500">What each role can do in this workspace.</p></div><span className="text-[10px] text-stone-400">Role changes take effect immediately</span></div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {(["admin", "manager", "employee", "guest"] as Role[]).map((r) => (
+              <div key={r} className="rounded-2xl border border-stone-200/80 bg-white p-4 shadow-[0_5px_18px_rgba(28,43,35,.025)]">
+                <div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-xl bg-teal-100 text-xs font-bold uppercase text-teal-800">{r[0]}</span><span className="text-xs font-bold capitalize">{r}</span></div>
+                <p className="mt-3 text-[11px] leading-relaxed text-stone-500">{ROLE_PERMISSIONS[r]}</p>
+              </div>
+            ))}
+          </div>
+        </section>
 
         {canAddMembers && (
-          <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5 space-y-4">
+          <div id="invite-form" className="scroll-mt-5 bg-white border border-stone-200/80 rounded-2xl p-5 space-y-4">
             <h2 className="text-base font-bold text-stone-800">
               {currentRole === "admin" ? "Invite Workspace Member" : "Invite Employee / Guest"}
             </h2>
@@ -431,7 +435,6 @@ export default function MembersPage() {
             >
               <input
                 ref={nameInputRef}
-                  autoFocus
                 type="text"
                 required
                 placeholder="Full Name"
@@ -480,36 +483,39 @@ export default function MembersPage() {
           </div>
         )}
 
-        <div className="bg-[#FAF9F6] border border-stone-200/80 rounded-2xl p-5 space-y-4">
-          <h2 className="text-base font-bold text-stone-800">
-            Workspace Members ({members.length})
-          </h2>
+        <div id="member-directory" className="scroll-mt-5 bg-white border border-stone-200/80 rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div><h2 className="text-base font-bold text-stone-800">Workspace members</h2><p className="mt-1 text-xs text-stone-500">{visibleMembers.length} of {members.length} members shown</p></div>
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+              <input value={memberQuery} onChange={(event) => setMemberQuery(event.target.value)} placeholder="Search name or email" className="min-w-0 flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-xs outline-none focus:border-teal-500 sm:w-56 sm:flex-none" />
+              <select value={memberRoleFilter} onChange={(event) => setMemberRoleFilter(event.target.value as "all" | Role)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-xs font-semibold text-stone-600 outline-none focus:border-teal-500"><option value="all">All roles</option>{(["admin", "manager", "employee", "guest"] as Role[]).map((item) => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}</select>
+            </div>
+          </div>
 
-          <div className="divide-y divide-stone-200/80">
-            {members.map((m, idx) => (
+          {visibleMembers.length === 0 ? <div className="rounded-xl border border-dashed border-stone-300 bg-white/60 py-10 text-center"><p className="text-sm font-semibold text-stone-600">No members match those filters</p><p className="mt-1 text-xs text-stone-400">Clear your search or choose a different role.</p></div> : <div className="space-y-2.5">
+            {visibleMembers.map((m) => {
+              const idx = members.indexOf(m);
+              return (
               <div
                 key={m._id}
                 onMouseEnter={() => setSelectedIndex(idx)}
                 onClick={() => setSelectedIndex(idx)}
                 className={
-                  "py-3.5 px-2.5 -mx-2.5 rounded-xl flex flex-wrap items-center justify-between gap-3 transition cursor-pointer " +
-                  (selectedIndex === idx ? "bg-teal-50/70 ring-1 ring-teal-500/40" : "")
+                  "rounded-2xl border px-3.5 py-3.5 flex flex-wrap items-center justify-between gap-3 transition cursor-pointer " +
+                  (selectedIndex === idx ? "bg-teal-50/70 border-teal-300 ring-1 ring-teal-500/20" : "bg-white/75 border-stone-200/70 hover:bg-white hover:border-stone-300")
                 }
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-teal-700 text-white font-bold text-sm flex items-center justify-center uppercase">
+                    <div className="w-10 h-10 rounded-[14px] bg-gradient-to-br from-teal-700 to-emerald-500 text-white font-bold text-sm flex items-center justify-center uppercase shadow-sm">
                     {m.name?.charAt(0) || "U"}
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
                       <p className="text-sm font-bold text-stone-800">{m.name}</p>
                       {m.isVerified === false && (
-                        <>
                           <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-800">
                             Pending Setup
                           </span>
-                          
-                        </>
                       )}
                     </div>
                     {m.isVerified === false && m.inviteLink ? (
@@ -583,8 +589,9 @@ export default function MembersPage() {
                   )}
                 </div>
               </div>
-            ))}
-          </div>
+            );
+            })}
+          </div>}
         </div>
       </div>
       <ConfirmModal

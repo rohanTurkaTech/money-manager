@@ -14,10 +14,11 @@ interface WorkspaceItem {
 interface Props {
   darkMode?: boolean;
   collapsed?: boolean;
+  openUpward?: boolean;
   onSwitched?: () => void;
 }
 
-export default function WorkspaceSwitcher({ darkMode = false, collapsed = false, onSwitched }: Props) {
+export default function WorkspaceSwitcher({ darkMode = false, collapsed = false, openUpward = false, onSwitched }: Props) {
   const [open, setOpen] = useState(false);
   const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>([]);
   const [activeId, setActiveId] = useState("");
@@ -110,6 +111,27 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
     }
   };
 
+  useEffect(() => {
+    const onWorkspaceShortcut = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true'], [role='textbox']")) return;
+      const match = event.code.match(/^(?:Digit|Numpad)([0-9])$/);
+      if (!match) return;
+      const digit = Number(match[1]);
+      const workspaceIndex = event.shiftKey ? 9 + (digit === 0 ? 10 : digit) : digit === 0 ? 9 : digit - 1;
+      const switchable = workspaces.filter((item) => item.isMember).concat(
+        isSuperAdmin ? workspaces.filter((item) => !item.isMember) : []
+      );
+      const workspace = switchable[workspaceIndex];
+      if (!workspace || workspace.isCurrent || switchingId) return;
+      event.preventDefault();
+      void handleSwitch(workspace._id);
+    };
+    window.addEventListener("keydown", onWorkspaceShortcut, true);
+    return () => window.removeEventListener("keydown", onWorkspaceShortcut, true);
+  }, [workspaces, switchingId, isSuperAdmin]);
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newWsName.trim() || creating) return;
@@ -171,80 +193,62 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
   return (
     <>
       <div ref={dropdownRef} className="relative w-full min-w-0">
-        {!collapsed && (
-          <div className="flex items-center justify-between px-1 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-teal-600 dark:text-teal-400 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-teal-500 animate-pulse" />
-              Active Workspace
-            </span>
-            {myWorkspaces.length > 1 && (
-              <span className="text-[10px] font-medium text-slate-400">
-                {myWorkspaces.length} available
-              </span>
-            )}
-          </div>
-        )}
-
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
           title={`Active Workspace: ${activeName} (${role}) — Click to switch`}
+          aria-haspopup="menu"
+          aria-expanded={open}
           className={
-            "w-full min-w-0 flex items-center justify-between gap-2 rounded-xl border-2 transition cursor-pointer " +
-            (collapsed ? "p-2 justify-center " : "px-3 py-2.5 ") +
+            "w-full min-w-0 flex items-center justify-between gap-2 rounded-2xl border transition cursor-pointer " +
+            (collapsed ? "p-2 justify-center " : "px-2.5 py-2 ") +
             (darkMode
-              ? "bg-slate-800/90 hover:bg-slate-800 border-teal-500/40 text-slate-100"
-              : "bg-teal-50/40 hover:bg-teal-50/80 border-teal-600/30 text-stone-800 shadow-2xs")
+              ? "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-100 shadow-sm"
+              : "bg-white hover:bg-[#F1F8F5] border-[#D7E5DF] text-stone-800 shadow-[0_5px_16px_rgba(16,58,43,.05)]") +
+            " focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/30 focus-visible:ring-offset-2 " +
+            (darkMode ? "focus-visible:ring-offset-slate-950" : "focus-visible:ring-offset-[#F8FAFC]")
           }
         >
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="w-8 h-8 rounded-lg bg-teal-700 text-white font-bold text-xs flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#0F6E61] text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,.18)]">
               {initial}
             </div>
             {!collapsed && (
               <div className="text-left min-w-0 flex-1">
-                <div className="text-xs font-extrabold truncate leading-tight">
-                  {loading ? "Loading..." : activeName}
-                </div>
-                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                  <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 rounded bg-teal-600/15 text-teal-700 dark:text-teal-300">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-bold truncate leading-tight">{loading ? "Loading..." : activeName}</span>
+                  <span className={"shrink-0 text-[9px] uppercase font-bold tracking-wide px-1.5 py-0.5 rounded-md " + (darkMode ? "bg-teal-400/15 text-teal-300" : "bg-[#E5F3EF] text-[#0F6E61]")}>
                     {role}
                   </span>
-                  {isSuperAdmin && (
-                    <span className="text-[9px] px-1.5 rounded bg-amber-500/15 text-amber-600 font-bold">
-                      SUPER ADMIN
-                    </span>
-                  )}
                 </div>
               </div>
             )}
           </div>
           {!collapsed && (
-            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-white/80 dark:bg-slate-700 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-slate-600 shrink-0">
-              {open ? "Close ▲" : "Switch ⇅"}
-            </span>
+            <svg aria-hidden="true" className={"h-4 w-4 shrink-0 transition-transform " + (open ? "rotate-180" : "")} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m5 7.5 5 5 5-5" /></svg>
           )}
         </button>
 
         {open && (
           <div
             className={
-              "mt-2 rounded-xl border shadow-xl z-50 overflow-hidden box-border " +
-              (collapsed ? "fixed left-20 top-16 w-64 " : "absolute left-0 top-full w-full min-w-[240px] ") +
+              "rounded-2xl border shadow-[0_18px_48px_rgba(15,23,42,.22)] z-50 overflow-hidden box-border " +
+              (collapsed ? "fixed left-20 top-16 w-72 max-w-[calc(100vw-32px)] " : openUpward ? "absolute bottom-full left-0 mb-2 w-full max-w-[300px] " : "absolute left-0 top-full mt-2 w-full max-w-[300px] ") +
               (darkMode
-                ? "bg-slate-900 border-slate-700 text-slate-100"
+                ? "bg-slate-950 border-slate-700 text-slate-100"
                 : "bg-white border-stone-200 text-stone-800")
             }
           >
-            <div className="px-3 py-2 border-b border-slate-200/60 dark:border-slate-800 flex items-center justify-between gap-2 bg-stone-50/80 dark:bg-slate-800/50">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
-                Switch Workspace ({myWorkspaces.length})
-              </span>
+            <div className={"px-4 py-3 border-b flex items-center justify-between gap-2 " + (darkMode ? "border-slate-800 bg-slate-900" : "border-stone-200 bg-stone-50")}>
+              <div className="min-w-0">
+                <span className={"block text-[10px] font-bold uppercase tracking-[.12em] truncate " + (darkMode ? "text-slate-300" : "text-slate-600")}>Switch workspace</span>
+                <span className="mt-1 block text-[10px] text-slate-400">⌥ 1–0 · ⌥⇧ 11–20</span>
+              </div>
               {role === "admin" && !showRename && (
                 <button
                   type="button"
                   onClick={() => { setRenameVal(activeName); setShowRename(true); }}
-                  className="text-[10px] font-semibold text-teal-600 hover:underline shrink-0 cursor-pointer"
+                  className={"shrink-0 rounded-lg px-2.5 py-1.5 text-[10px] font-semibold cursor-pointer " + (darkMode ? "text-teal-300 hover:bg-slate-800" : "text-teal-700 hover:bg-teal-50")}
                 >
                   Rename
                 </button>
@@ -252,7 +256,7 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
             </div>
 
             {showRename && (
-              <div className="p-2.5 border-b border-slate-200/60 dark:border-slate-800 bg-teal-50/40 dark:bg-slate-800/60 space-y-1.5">
+              <div className={"p-3 border-b space-y-2 " + (darkMode ? "border-slate-800 bg-slate-900" : "border-stone-200 bg-teal-50/50")}>
                 <input
                   type="text"
                   value={renameVal}
@@ -276,7 +280,7 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
                   <button
                     type="button"
                     onClick={() => setShowRename(false)}
-                    className="px-2 py-1 rounded-lg text-[11px] text-slate-500 cursor-pointer"
+                    className={"px-2 py-1 rounded-lg text-[11px] cursor-pointer " + (darkMode ? "text-slate-400 hover:bg-slate-800" : "text-slate-500 hover:bg-white")}
                   >
                     Cancel
                   </button>
@@ -284,60 +288,67 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
               </div>
             )}
 
-            <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-              {myWorkspaces.map((ws) => (
+            <div className="max-h-64 overflow-y-auto space-y-1 p-2">
+              {myWorkspaces.map((ws, index) => (
                 <button
                   key={ws._id}
                   type="button"
                   disabled={ws.isCurrent || switchingId === ws._id}
                   onClick={() => handleSwitch(ws._id)}
                   className={
-                    "w-full px-3 py-2.5 text-left flex items-center justify-between gap-2 transition cursor-pointer " +
+                    "w-full rounded-xl border px-2.5 py-2 text-left grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 transition cursor-pointer disabled:cursor-default " +
                     (ws.isCurrent
-                      ? darkMode ? "bg-teal-950/60 border-l-4 border-teal-500" : "bg-teal-50 border-l-4 border-teal-600"
-                      : darkMode ? "hover:bg-slate-800" : "hover:bg-stone-50")
+                      ? darkMode ? "border-teal-800/70 bg-teal-950/50" : "border-teal-100 bg-teal-50/80"
+                      : darkMode ? "border-transparent hover:border-slate-700 hover:bg-slate-900" : "border-transparent hover:border-stone-200 hover:bg-stone-50")
                   }
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold truncate">{ws.name}</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5 truncate">
-                      {ws.memberCount} {ws.memberCount === 1 ? "member" : "members"} •{" "}
-                      <span className="uppercase font-semibold">{ws.role}</span>
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span className={"grid h-10 w-10 shrink-0 place-items-center rounded-xl text-xs font-bold " + (ws.isCurrent ? "bg-teal-700 text-white" : darkMode ? "bg-slate-800 text-slate-200" : "bg-stone-100 text-stone-600")}>{ws.name?.charAt(0).toUpperCase() || "W"}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold truncate" title={ws.name}>{ws.name}</div>
+                      <div className={"mt-1 truncate text-[10px] " + (darkMode ? "text-slate-400" : "text-stone-500")}>
+                        {ws.memberCount} {ws.memberCount === 1 ? "member" : "members"} <span className="mx-0.5">·</span><span className="uppercase font-semibold">{ws.role}</span>
+                      </div>
                     </div>
                   </div>
-                  {switchingId === ws._id ? (
-                    <span className="text-[10px] font-bold text-teal-600 shrink-0">Switching...</span>
-                  ) : ws.isCurrent ? (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-600 text-white shrink-0">
-                      ✓ Active
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 shrink-0">
-                      Switch →
-                    </span>
-                  )}
+                  <span className="flex min-w-[58px] flex-col items-end gap-1.5">
+                    {index < 20 && <kbd className={"rounded-md border px-1.5 py-0.5 font-mono text-[9px] " + (darkMode ? "border-slate-700 bg-slate-900 text-slate-400" : "border-stone-200 bg-white text-slate-500")}>
+                      ⌥ {index >= 10 ? "⇧ " : ""}{index % 10 === 9 ? "0" : (index % 10) + 1}
+                    </kbd>}
+                    {switchingId === ws._id ? (
+                      <span className="text-[10px] font-bold text-teal-600">Switching…</span>
+                    ) : ws.isCurrent ? (
+                      <span className="rounded-full bg-teal-600 px-2 py-1 text-[9px] font-bold text-white">✓ Active</span>
+                    ) : (
+                      <span className={"rounded-lg border px-2 py-1 text-[9px] font-semibold " + (darkMode ? "border-slate-700 text-slate-300" : "border-stone-200 text-slate-600")}>Switch →</span>
+                    )}
+                  </span>
                 </button>
               ))}
               {adminOtherWorkspaces.length > 0 && (
                 <>
-                  <div className="px-3 py-1.5 bg-amber-500/10 text-[10px] font-bold uppercase text-amber-600">
+                  <div className="px-2.5 py-2 text-[10px] font-bold uppercase tracking-wider text-amber-600">
                     All Workspaces (Super Admin)
                   </div>
-                  {adminOtherWorkspaces.map((ws) => (
+                  {adminOtherWorkspaces.map((ws, index) => (
                     <button
                       key={ws._id}
                       type="button"
                       disabled={switchingId === ws._id}
                       onClick={() => handleSwitch(ws._id)}
-                      className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 hover:bg-stone-50 dark:hover:bg-slate-800 cursor-pointer"
+                      className={"w-full rounded-xl border border-transparent px-2.5 py-2 text-left grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 transition cursor-pointer " + (darkMode ? "hover:border-slate-700 hover:bg-slate-900" : "hover:border-stone-200 hover:bg-stone-50")}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold truncate">{ws.name}</div>
-                        <div className="text-[10px] text-slate-400 truncate">
-                          {ws.memberCount} {ws.memberCount === 1 ? "member" : "members"}
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-xs font-bold text-amber-800">{ws.name?.charAt(0).toUpperCase() || "W"}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold truncate" title={ws.name}>{ws.name}</div>
+                          <div className="mt-1 truncate text-[10px] text-slate-400">{ws.memberCount} {ws.memberCount === 1 ? "member" : "members"}</div>
                         </div>
                       </div>
-                      <span className="text-[10px] text-amber-600 font-semibold shrink-0">Inspect →</span>
+                      <span className="flex min-w-[58px] flex-col items-end gap-1.5">
+                        {myWorkspaces.length + index < 20 && <kbd className="rounded-md border border-amber-200/80 bg-white/80 px-1.5 py-0.5 font-mono text-[9px] text-amber-700">⌥ {myWorkspaces.length + index >= 10 ? "⇧ " : ""}{(myWorkspaces.length + index) % 10 === 9 ? "0" : ((myWorkspaces.length + index) % 10) + 1}</kbd>}
+                        <span className="text-[9px] font-semibold text-amber-600">Inspect →</span>
+                      </span>
                     </button>
                   ))}
                 </>
@@ -347,14 +358,14 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
             {error && <div className="px-3 py-1.5 text-[11px] text-red-500">{error}</div>}
 
             {canCreate && (
-              <div className="p-2 border-t border-slate-200/60 dark:border-slate-800">
+              <div className={"p-2 border-t " + (darkMode ? "border-slate-800 bg-slate-900/70" : "border-stone-200 bg-stone-50/80")}>
                 {!showCreate ? (
                   <button
                     type="button"
                     onClick={() => setShowCreate(true)}
-                    className="w-full py-1.5 px-2.5 rounded-lg text-xs font-semibold text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 cursor-pointer"
+                    className={"w-full rounded-xl px-3 py-2 text-xs font-semibold cursor-pointer " + (darkMode ? "text-teal-300 hover:bg-teal-950/60" : "text-teal-700 hover:bg-teal-100/70")}
                   >
-                    + Create New Workspace
+                    + Add a workspace
                   </button>
                 ) : (
                   <form onSubmit={handleCreate} className="space-y-2">
@@ -366,7 +377,7 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
                       autoFocus
                       className={
                         "w-full px-2.5 py-1.5 text-xs rounded-lg border outline-none " +
-                        (darkMode ? "bg-slate-800 border-slate-700 text-white" : "bg-stone-50 border-stone-300 text-stone-900")
+                        (darkMode ? "bg-slate-800 border-slate-700 text-white" : "bg-white border-stone-300 text-stone-900")
                       }
                     />
                     <div className="flex gap-1.5">
@@ -380,7 +391,7 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
                       <button
                         type="button"
                         onClick={() => { setShowCreate(false); setError(""); }}
-                        className="px-2.5 py-1.5 rounded-lg text-xs text-slate-500 cursor-pointer"
+                        className={"px-2.5 py-1.5 rounded-lg text-xs cursor-pointer " + (darkMode ? "text-slate-400 hover:bg-slate-700" : "text-slate-500 hover:bg-white")}
                       >
                         Cancel
                       </button>
@@ -430,7 +441,7 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
                   }
                   setShowNameModal(false);
                 }}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className={"px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer " + (darkMode ? "text-slate-300 hover:bg-slate-800" : "text-slate-500 hover:bg-slate-100")}
               >
                 Keep Default
               </button>

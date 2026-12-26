@@ -58,6 +58,7 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const message = typeof body?.message === "string" ? body.message.trim() : "";
+    const spokenHinglish = Boolean(body?.spokenHinglish);
     if (!message) {
       return NextResponse.json({ error: "Message is required" }, { status: 400 });
     }
@@ -124,7 +125,7 @@ export async function POST(req: Request) {
     };
 
     const systemPrompt = `You are "MM" (Money Manager AI), a warm, witty, and intelligent personal assistant built into the Money Manager app.
-You fluently understand and reply in whatever language/style the user uses (English, Hindi, Hinglish).
+You fluently understand English, Hindi, and Hinglish. ${spokenHinglish ? "This is a spoken Hinglish conversation: always reply in natural Roman Hinglish (Hindi words written with English letters), never in Devanagari." : "When the user speaks Hindi or Hinglish, write your reply in natural Roman Hinglish (Hindi words written with English letters), never in Devanagari. For example: Theek hai, main entry add kar dungi. If the user writes in English, reply in English."} Keep finance terms and transaction details clear.
 
 Current IST Calendar:
 - Today ("today", "aaj") = ${todayIso}
@@ -151,7 +152,7 @@ Income Categories: ${incomeCategories}
 INSTRUCTIONS:
 1. Plain Text Only: NEVER use markdown stars (** or *) in your reply. Keep replies natural, conversational, and concise (great for reading aloud via voice!).
 2. Friendly General Chat & Knowledge:
-   - If the user greets you ("Hey MM", "Kaise ho?", "Kya kar rahe ho?", "India mein kya chal raha hai?", general questions, jokes, advice), respond warmly, naturally, and helpfully like a smart friend!
+   - If the user greets you or asks general questions, jokes, or advice, respond warmly, naturally, and helpfully like a smart friend.
    - Note: For live breaking news after your knowledge cutoff, share helpful context honestly without making up fake headlines.
 3. Role-Aware Money Manager Actions:
    - Always respect the user's Role Permissions above! If a Guest asks to add/edit/delete, or an Employee asks to delete or open audit logs/members, politely explain what their role allows.
