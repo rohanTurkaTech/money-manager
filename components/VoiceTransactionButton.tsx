@@ -518,16 +518,41 @@ export default function VoiceTransactionButton({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const isAltV = e.altKey && (e.code === "KeyV" || e.key.toLowerCase() === "v" || e.key === "√");
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (typing) return;
+
+      const isAltV = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.code === "KeyV" || e.key.toLowerCase() === "v" || e.key === "√");
       const isCtrlShiftV = (e.ctrlKey || e.metaKey) && e.shiftKey && (e.code === "KeyV" || e.key.toLowerCase() === "v");
       if (isAltV || isCtrlShiftV) {
         e.preventDefault();
-        if (activeRef.current) stopAll();
-        else startAssistantSession();
+        if (activeRef.current) {
+          stopAll();
+          window.dispatchEvent(new Event("mm:voice-assistant-closed"));
+        } else {
+          startAssistantSession();
+        }
+      }
+    };
+    const toggleVoiceSession = () => {
+      if (activeRef.current) {
+        stopAll();
+        window.dispatchEvent(new Event("mm:voice-assistant-closed"));
+      } else {
+        startAssistantSession();
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("mm:toggle-voice-assistant", toggleVoiceSession);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mm:toggle-voice-assistant", toggleVoiceSession);
+    };
   }, [stopAll, startAssistantSession]);
 
   useEffect(() => {

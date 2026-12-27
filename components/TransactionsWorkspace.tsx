@@ -85,7 +85,13 @@ function transactionMark(category: string) {
 
 export type TransactionsWorkspaceView = "dashboard" | "transactions" | "add";
 
-export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceView }) {
+export function TransactionsWorkspace({
+  view,
+  editId,
+}: {
+  view: TransactionsWorkspaceView;
+  editId?: string;
+}) {
   useEffect(() => {
     if (typeof window !== "undefined") {
       sessionStorage.setItem("mm_tab_active", "1");
@@ -95,6 +101,7 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
   const { isSignedIn, user: clerkUser } = useUser();
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
+  const initializedEditIdRef = useRef<string | null>(null);
   const [selectedTxIndex, setSelectedTxIndex] = useState<number>(-1);
   const todayStr = new Date().toISOString().split("T")[0];
 
@@ -127,6 +134,7 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
   const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editLoadError, setEditLoadError] = useState<string | null>(null);
 
   const [selectedModeOption, setSelectedModeOption] = useState<string>("UPI");
   const [customPaymentMode, setCustomPaymentMode] = useState<string>("");
@@ -169,7 +177,14 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
 
   useEffect(() => {
     const onImportShortcut = (e: KeyboardEvent) => {
-      if (e.altKey && (e.code === "KeyU" || e.key.toLowerCase() === "u" || e.key === "¨")) {
+      if (
+        view === "transactions" &&
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.code === "KeyU" || e.key.toLowerCase() === "u" || e.key === "¨")
+      ) {
         if (user && user.role !== "guest") {
           e.preventDefault();
           e.stopPropagation();
@@ -180,9 +195,58 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
         setCsvImportOpen(false);
       }
     };
+    const onOpenCsvEvent = () => {
+      if (view === "transactions" && user && user.role !== "guest") {
+        setCsvImportOpen(true);
+      }
+    };
     window.addEventListener("keydown", onImportShortcut, true);
-    return () => window.removeEventListener("keydown", onImportShortcut, true);
-  }, [user, csvImportOpen]);
+    window.addEventListener("mm:open-csv-import", onOpenCsvEvent);
+    return () => {
+      window.removeEventListener("keydown", onImportShortcut, true);
+      window.removeEventListener("mm:open-csv-import", onOpenCsvEvent);
+    };
+  }, [user, csvImportOpen, view]);
+
+  useEffect(() => {
+    if (view === "transactions" && user && user.role !== "guest") {
+      try {
+        if (sessionStorage.getItem("mm_open_csv_import") === "1") {
+          sessionStorage.removeItem("mm_open_csv_import");
+          setCsvImportOpen(true);
+        }
+      } catch {}
+    }
+  }, [view, user]);
+
+  useEffect(() => {
+    if (view !== "add" || editId) return;
+    const applyRequestedType = (requested: "expense" | "income") => {
+      setFormData((prev) => ({
+        ...prev,
+        type: requested,
+        amount: String(prev.amount || "").replace(/[^0-9.]/g, ""),
+      }));
+      setTimeout(() => {
+        amountInputRef.current?.focus();
+      }, 60);
+    };
+    try {
+      const pendingType = sessionStorage.getItem("mm_new_tx_type");
+      if (pendingType === "expense" || pendingType === "income") {
+        sessionStorage.removeItem("mm_new_tx_type");
+        applyRequestedType(pendingType);
+      }
+    } catch {}
+    const onSetType = (event: Event) => {
+      const detail = (event as CustomEvent<{ type?: "expense" | "income" }>).detail;
+      if (detail?.type === "expense" || detail?.type === "income") {
+        applyRequestedType(detail.type);
+      }
+    };
+    window.addEventListener("mm:set-tx-type", onSetType);
+    return () => window.removeEventListener("mm:set-tx-type", onSetType);
+  }, [view, editId]);
 
   const fetchUserProfile = async () => {
     try {
@@ -371,6 +435,7 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
 
   const resetForm = (keepType?: "income" | "expense") => {
     setEditingId(null);
+    setEditLoadError(null);
     const activeType = keepType || formData.type;
     setSelectedModeOption("UPI");
     setCustomPaymentMode("");
@@ -493,7 +558,22 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
       });
 
       if (res.ok) {
+        const savedTx = await res.json().catch(() => null);
+        const wasEditing = Boolean(editingId);
+        if (savedTx && savedTx._id) {
+          const next = wasEditing
+            ? transactions.map((t) => (t._id === savedTx._id ? savedTx : t))
+            : [savedTx, ...transactions];
+          try {
+            sessionStorage.setItem("mm_transactions_cache", JSON.stringify(next));
+          } catch {}
+          setTransactions(next);
+        }
         resetForm();
+        if (view === "add" && wasEditing) {
+          router.push("/transactions");
+          return;
+        }
         fetchTransactions();
       } else {
         const data = await res.json();
@@ -519,17 +599,12 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
     );
   };
 
-  const handleEditClick = (item: Transaction) => {
-    if (!canUserEditTx(item)) return;
-    const currentUserId = user?._id || user?.id;
-    const canEditThisItem =
-      userRole === "admin" ||
-      userRole === "manager" ||
-      (userRole === "employee" &&
-        ((item.createdById && currentUserId && item.createdById === currentUserId) ||
-          (!item.createdById && item.createdByName === user?.name)));
-    if (!canEditThisItem) return;
+  const populateEditForm = (item: Transaction) => {
     const itemDate = item.date || item.createdAt || todayStr;
+    const parsedDate = new Date(itemDate);
+    const safeDate = Number.isNaN(parsedDate.getTime())
+      ? todayStr
+      : parsedDate.toISOString().split("T")[0];
     const existingMode = item.paymentMode || "UPI";
     const isStandard = (STANDARD_PAYMENT_MODES as readonly string[]).includes(existingMode);
 
@@ -541,6 +616,9 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
       setCustomPaymentMode(existingMode === "Other" ? "" : existingMode);
     }
 
+    setShowSubLevel(true);
+    setShowSubSubLevel(Boolean(item.subSubCategory));
+    setEditLoadError(null);
     setEditingId(item._id);
     setFormData({
       title: item.title || item.description || "",
@@ -549,13 +627,57 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
       category: item.category || "General",
       subCategory: item.subCategory || "",
       subSubCategory: item.subSubCategory || "",
-      date: new Date(itemDate).toISOString().split("T")[0],
+      date: safeDate,
     });
     setTimeout(() => {
       amountInputRef.current?.focus();
       amountInputRef.current?.select();
     }, 60);
   };
+
+  const handleEditClick = (item: Transaction) => {
+    if (!canUserEditTx(item)) return;
+    if (view === "transactions") {
+      router.push(`/transactions/new?edit=${encodeURIComponent(item._id)}`);
+      return;
+    }
+    populateEditForm(item);
+  };
+
+  useEffect(() => {
+    if (view !== "add") return;
+    if (!editId) {
+      if (initializedEditIdRef.current !== null) {
+        initializedEditIdRef.current = null;
+        resetForm();
+      }
+      return;
+    }
+    if (initializedEditIdRef.current === editId) {
+      if (user && editingId === editId) {
+        const currentTarget = transactions.find((t) => t._id === editId);
+        if (currentTarget && !canUserEditTx(currentTarget)) {
+          setEditingId(null);
+          setEditLoadError("You do not have permission to edit this transaction.");
+        }
+      }
+      return;
+    }
+    if (!user) return;
+
+    const target = transactions.find((t) => t._id === editId);
+    if (target) {
+      initializedEditIdRef.current = editId;
+      if (canUserEditTx(target)) {
+        populateEditForm(target);
+      } else {
+        setEditLoadError("You do not have permission to edit this transaction.");
+      }
+    } else if (!loading) {
+      initializedEditIdRef.current = editId;
+      setEditLoadError("Transaction not found.");
+    }
+  }, [view, editId, user, transactions, loading]);
 
   const handleDelete = async (id: string) => {
     if (!canDelete) return;
@@ -700,6 +822,7 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
   const recentDashboardTransactions = [...transactions].sort((a, b) => transactionTime(b) - transactionTime(a)).slice(0, 4);
 
   useDashboardShortcuts({
+    view,
     amountInputRef,
     filterBarRef,
     filteredTransactions: paginatedTransactions,
@@ -729,24 +852,55 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
             <header className="flex flex-wrap items-end justify-between gap-4 pb-1">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#0F6E61]">Workspace overview</p>
-                <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-950">Dashboard</h1>
+                <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">Dashboard</h1>
                 <p className="mt-1.5 text-sm text-slate-500">Your workspace finances, clearly in view.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <button type="button" onClick={() => window.dispatchEvent(new Event("mm:open-ai-assistant"))} className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#DCE5E2] bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-[#A9C9C0] hover:bg-[#F3F9F6] hover:text-[#0F6E61]">
                   <span aria-hidden="true" className="text-[#0F6E61]">✦</span> Ask AI
                 </button>
-                <Link href="/transactions/new" className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F6E61] px-4 text-sm font-semibold text-white shadow-[0_5px_14px_rgba(15,110,97,.18)] transition hover:bg-[#0B5D52]"><span aria-hidden="true">+</span> Add Transaction</Link>
+                {user && canAddOrEdit && (
+                  <Link href="/transactions/new" className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F6E61] px-4 text-sm font-semibold text-white shadow-[0_5px_14px_rgba(15,110,97,.18)] transition hover:bg-[#0B5D52]"><span aria-hidden="true">+</span> New Transaction</Link>
+                )}
               </div>
             </header>
           ) : (
             <header className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[.18em] text-teal-700">Workspace finance</p>
-                <h1 className="mt-1 text-2xl font-bold tracking-tight">{view === "add" ? "Add transaction" : "Transactions"}</h1>
-                <p className="mt-1 text-sm text-stone-500">{view === "add" ? "Record income or spending for this workspace." : "Search and review your workspace transaction history."}</p>
+                <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
+                  {view === "add"
+                    ? editId || editingId
+                      ? "Edit transaction"
+                      : "New transaction"
+                    : "Transactions"}
+                </h1>
+                <p className="mt-1 text-sm text-stone-500">
+                  {view === "add"
+                    ? editId || editingId
+                      ? "Update the transaction details below."
+                      : "Record income or spending for this workspace."
+                    : "Search and review your workspace transaction history."}
+                </p>
               </div>
-              {view === "transactions" && <Link href="/transactions/new" className="rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800">+ Add Transaction</Link>}
+              {view === "transactions" && user && canAddOrEdit && (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setCsvImportOpen(true)}
+                    className={"inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold shadow-sm transition cursor-pointer " + (darkMode ? "border-slate-700 bg-slate-900 text-teal-300 hover:bg-slate-800" : "border-[#DCE5E2] bg-white text-[#0F6E61] hover:border-[#A9C9C0] hover:bg-[#F3F9F6]")}
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-4 w-4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 15V3m0 0L8 7m4-4 4 4" />
+                      <path d="M5 13v7h14v-7" />
+                    </svg>
+                    <span>Import CSV</span>
+                  </button>
+                  <Link href="/transactions/new" className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#0F6E61] px-4 text-sm font-semibold text-white shadow-[0_5px_14px_rgba(15,110,97,.18)] transition hover:bg-[#0B5D52]">
+                    <span aria-hidden="true">+</span> New Transaction
+                  </Link>
+                </div>
+              )}
               {view === "add" && <Link href="/transactions" className="rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold text-stone-600 transition hover:border-teal-300 hover:text-teal-700">← Transactions</Link>}
             </header>
           )}
@@ -869,6 +1023,20 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
                     You are signed in as a <strong>Guest</strong>. You can view all workspace transactions, but adding, editing, or deleting entries is restricted.
                   </p>
                 </div>
+              ) : view === "add" && editId && editLoadError ? (
+                <div className="py-8 text-center space-y-3">
+                  <p className="text-sm font-semibold text-rose-500">{editLoadError}</p>
+                  <Link
+                    href="/transactions"
+                    className="inline-flex rounded-xl border border-stone-200 bg-white px-4 py-2 text-xs font-semibold text-stone-700 transition hover:border-teal-300 hover:text-teal-700"
+                  >
+                    ← Back to Transactions
+                  </Link>
+                </div>
+              ) : view === "add" && editId && !editingId ? (
+                <div className="py-10 text-center text-xs text-stone-400">
+                  Loading transaction details...
+                </div>
               ) : (
                 <>
                   <div className="flex items-center justify-between gap-2 mb-4">
@@ -901,7 +1069,13 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
                       {editingId && (
                         <button
                           type="button"
-                          onClick={() => resetForm()}
+                          onClick={() => {
+                            if (view === "add" && editId) {
+                              router.push("/transactions");
+                            } else {
+                              resetForm();
+                            }
+                          }}
                           className="text-xs font-semibold text-rose-500 hover:underline cursor-pointer"
                         >
                           Cancel Edit
@@ -1107,6 +1281,11 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
                               <option value="" disabled>
                                 Select Category
                               </option>
+                              {formData.category && !availableCategories.includes(formData.category) && (
+                                <option value={formData.category}>
+                                  {formData.category}
+                                </option>
+                              )}
                               {availableCategories.map((cat) => (
                                 <option key={cat} value={cat}>
                                   {cat}
@@ -1299,7 +1478,7 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
                         ? "Saving..."
                         : editingId
                         ? "Update Entry"
-                        : "+ Add Transaction"}
+                        : "+ New Transaction"}
                     </button>
                   </form>
                 </>
@@ -1508,13 +1687,7 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
                         })
                       : "";
 
-                                        const currentUserId = user?._id || user?.id;
-                    const canEditThisItem =
-                      userRole === "admin" ||
-                      userRole === "manager" ||
-                      (userRole === "employee" &&
-                        ((item.createdById && currentUserId && item.createdById === currentUserId) ||
-                          (!item.createdById && item.createdByName === user?.name)));
+                    const canEditThisItem = canUserEditTx(item);
 
                     const categoryPath = [
                       item.category || "General",
@@ -1613,8 +1786,13 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
 
                                                     {canEditThisItem && (
                             <button
-                              onClick={() => handleEditClick(item)}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleEditClick(item);
+                              }}
                               title="Edit"
+                              aria-label="Edit transaction"
                               className="p-1.5 text-slate-400 hover:text-teal-600 hover:bg-teal-500/10 rounded-lg transition cursor-pointer"
                             >
                               ✎
@@ -1624,8 +1802,13 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
 
                           {canDelete && (
                             <button
-                              onClick={() => handleDelete(item._id)}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDelete(item._id);
+                              }}
                               title="Delete"
+                              aria-label="Delete transaction"
                               className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 rounded-lg transition cursor-pointer"
                             >
                               ✕
@@ -1735,7 +1918,7 @@ export function TransactionsWorkspace({ view }: { view: TransactionsWorkspaceVie
             </div>}
           </section>}
       </main>
-      {view === "add" && <CsvImportModal
+      {(view === "add" || view === "transactions") && <CsvImportModal
         isOpen={csvImportOpen}
         onClose={() => setCsvImportOpen(false)}
         existingTransactions={transactions}

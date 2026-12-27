@@ -28,6 +28,15 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [isMac, setIsMac] = useState(false);
+  const [switchBanner, setSwitchBanner] = useState<{
+    title: string;
+    subtitle: string;
+    badge: string;
+    tone: "switching" | "info" | "warn";
+    initial?: string;
+  } | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
 
   const [showCreate, setShowCreate] = useState(false);
   const [newWsName, setNewWsName] = useState("");
@@ -71,8 +80,39 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
   };
 
   useEffect(() => {
+    const platform =
+      (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ||
+      navigator.platform ||
+      navigator.userAgent;
+    setIsMac(/mac|iphone|ipad|ipod/i.test(platform));
     fetchWorkspaces();
+    return () => {
+      if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+    };
   }, []);
+
+  const showBanner = (
+    next: {
+      title: string;
+      subtitle: string;
+      badge: string;
+      tone: "switching" | "info" | "warn";
+      initial?: string;
+    },
+    autoHideMs = 0
+  ) => {
+    if (bannerTimerRef.current) {
+      window.clearTimeout(bannerTimerRef.current);
+      bannerTimerRef.current = null;
+    }
+    setSwitchBanner(next);
+    if (autoHideMs > 0) {
+      bannerTimerRef.current = window.setTimeout(() => {
+        setSwitchBanner(null);
+        bannerTimerRef.current = null;
+      }, autoHideMs);
+    }
+  };
 
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
@@ -87,10 +127,20 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
     return () => document.removeEventListener("mousedown", onOutside);
   }, []);
 
-  const handleSwitch = async (workspaceId: string) => {
+  const handleSwitch = async (workspaceId: string, shortcutBadge?: string) => {
     if (switchingId) return;
+    const target = workspaces.find((w) => w._id === workspaceId);
     setSwitchingId(workspaceId);
     setError("");
+    if (target) {
+      showBanner({
+        title: `Switching to ${target.name}…`,
+        subtitle: `${target.memberCount} ${target.memberCount === 1 ? "member" : "members"} · ${target.role.toUpperCase()}`,
+        badge: shortcutBadge || "Switch",
+        tone: "switching",
+        initial: target.name?.charAt(0).toUpperCase() || "W",
+      });
+    }
     try {
       const res = await fetch("/api/workspaces/switch", {
         method: "POST",
@@ -105,6 +155,15 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
       } else {
         const err = await res.json().catch(() => ({}));
         setError(err.error || "Switch failed");
+        showBanner(
+          {
+            title: "Workspace switch failed",
+            subtitle: err.error || "Please try again.",
+            badge: "Error",
+            tone: "warn",
+          },
+          2600
+        );
       }
     } finally {
       setSwitchingId(null);
@@ -120,17 +179,46 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
       if (!match) return;
       const digit = Number(match[1]);
       const workspaceIndex = event.shiftKey ? 9 + (digit === 0 ? 10 : digit) : digit === 0 ? 9 : digit - 1;
+      const mod = isMac ? "Option" : "Alt";
+      const badge = `${mod}+${event.shiftKey ? "Shift+" : ""}${digit}`;
       const switchable = workspaces.filter((item) => item.isMember).concat(
         isSuperAdmin ? workspaces.filter((item) => !item.isMember) : []
       );
       const workspace = switchable[workspaceIndex];
-      if (!workspace || workspace.isCurrent || switchingId) return;
       event.preventDefault();
-      void handleSwitch(workspace._id);
+      if (!workspace) {
+        showBanner(
+          {
+            title: `No workspace for ${badge}`,
+            subtitle: switchable.length
+              ? `You have ${switchable.length} workspace${switchable.length === 1 ? "" : "s"} (${mod}+1 to ${mod}+${Math.min(switchable.length, 10)})`
+              : "No workspaces available.",
+            badge,
+            tone: "warn",
+          },
+          2200
+        );
+        return;
+      }
+      if (workspace.isCurrent) {
+        showBanner(
+          {
+            title: workspace.name,
+            subtitle: `Already active workspace · ${workspace.role.toUpperCase()}`,
+            badge,
+            tone: "info",
+            initial: workspace.name?.charAt(0).toUpperCase() || "W",
+          },
+          1800
+        );
+        return;
+      }
+      if (switchingId) return;
+      void handleSwitch(workspace._id, badge);
     };
     window.addEventListener("keydown", onWorkspaceShortcut, true);
     return () => window.removeEventListener("keydown", onWorkspaceShortcut, true);
-  }, [workspaces, switchingId, isSuperAdmin]);
+  }, [workspaces, switchingId, isSuperAdmin, isMac]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -200,22 +288,24 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
           aria-haspopup="menu"
           aria-expanded={open}
           className={
-            "w-full min-w-0 flex items-center justify-between gap-2 rounded-2xl border transition cursor-pointer " +
-            (collapsed ? "p-2 justify-center " : "px-2.5 py-2 ") +
+            "workspace-switcher-button w-full min-w-0 flex items-center justify-between gap-2.5 rounded-2xl border transition-all duration-150 cursor-pointer " +
+            (collapsed ? "p-2 justify-center " : "px-3 py-2.5 ") +
             (darkMode
-              ? "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-100 shadow-sm"
-              : "bg-white hover:bg-[#F1F8F5] border-[#D7E5DF] text-stone-800 shadow-[0_5px_16px_rgba(16,58,43,.05)]") +
-            " focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/30 focus-visible:ring-offset-2 " +
-            (darkMode ? "focus-visible:ring-offset-slate-950" : "focus-visible:ring-offset-[#F8FAFC]")
+              ? "bg-slate-900/90 hover:bg-slate-800/90 border-slate-800 hover:border-slate-700 text-slate-100 shadow-[0_6px_20px_rgba(0,0,0,0.28)]"
+              : "bg-white hover:bg-[#F3F9F6] border-[#DCE6E2] hover:border-[#B6D4C9] text-slate-900 shadow-[0_4px_14px_rgba(15,23,42,0.04)]") +
+            " focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0F6E61]/30"
           }
         >
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="w-9 h-9 rounded-xl bg-[#0F6E61] text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,.18)]">
+          <div className={"workspace-switcher-button-content flex items-center gap-2.5 min-w-0 " + (collapsed ? "justify-center" : "flex-1")}>
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0F6E61] to-[#138574] text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-[0_4px_10px_rgba(15,110,97,0.24)]">
               {initial}
             </div>
             {!collapsed && (
               <div className="text-left min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 min-w-0">
+                <p className={"text-[9px] font-bold uppercase tracking-[0.12em] leading-none " + (darkMode ? "text-slate-400" : "text-slate-400")}>
+                  Workspace
+                </p>
+                <div className="mt-1 flex items-center gap-1.5 min-w-0">
                   <span className="text-xs font-bold truncate leading-tight">{loading ? "Loading..." : activeName}</span>
                   <span className={"shrink-0 text-[9px] uppercase font-bold tracking-wide px-1.5 py-0.5 rounded-md " + (darkMode ? "bg-teal-400/15 text-teal-300" : "bg-[#E5F3EF] text-[#0F6E61]")}>
                     {role}
@@ -225,7 +315,7 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
             )}
           </div>
           {!collapsed && (
-            <svg aria-hidden="true" className={"h-4 w-4 shrink-0 transition-transform " + (open ? "rotate-180" : "")} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m5 7.5 5 5 5-5" /></svg>
+            <svg aria-hidden="true" className={"h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 " + (open ? "rotate-180 text-[#0F6E61]" : "")} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="m5 7.5 5 5 5-5" /></svg>
           )}
         </button>
 
@@ -242,7 +332,9 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
             <div className={"px-4 py-3 border-b flex items-center justify-between gap-2 " + (darkMode ? "border-slate-800 bg-slate-900" : "border-stone-200 bg-stone-50")}>
               <div className="min-w-0">
                 <span className={"block text-[10px] font-bold uppercase tracking-[.12em] truncate " + (darkMode ? "text-slate-300" : "text-slate-600")}>Switch workspace</span>
-                <span className="mt-1 block text-[10px] text-slate-400">⌥ 1–0 · ⌥⇧ 11–20</span>
+                <span className="mt-1 block text-[10px] text-slate-400">
+                  {isMac ? "⌥ 1–0 · ⌥⇧ 11–20" : "Alt+1–0 · Alt+Shift+11–20"}
+                </span>
               </div>
               {role === "admin" && !showRename && (
                 <button
@@ -313,7 +405,7 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
                   </div>
                   <span className="flex min-w-[58px] flex-col items-end gap-1.5">
                     {index < 20 && <kbd className={"rounded-md border px-1.5 py-0.5 font-mono text-[9px] " + (darkMode ? "border-slate-700 bg-slate-900 text-slate-400" : "border-stone-200 bg-white text-slate-500")}>
-                      ⌥ {index >= 10 ? "⇧ " : ""}{index % 10 === 9 ? "0" : (index % 10) + 1}
+                      {isMac ? "⌥ " : "Alt+"}{index >= 10 ? (isMac ? "⇧ " : "⇧+") : ""}{index % 10 === 9 ? "0" : (index % 10) + 1}
                     </kbd>}
                     {switchingId === ws._id ? (
                       <span className="text-[10px] font-bold text-teal-600">Switching…</span>
@@ -346,7 +438,7 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
                         </div>
                       </div>
                       <span className="flex min-w-[58px] flex-col items-end gap-1.5">
-                        {myWorkspaces.length + index < 20 && <kbd className="rounded-md border border-amber-200/80 bg-white/80 px-1.5 py-0.5 font-mono text-[9px] text-amber-700">⌥ {myWorkspaces.length + index >= 10 ? "⇧ " : ""}{(myWorkspaces.length + index) % 10 === 9 ? "0" : ((myWorkspaces.length + index) % 10) + 1}</kbd>}
+                        {myWorkspaces.length + index < 20 && <kbd className="rounded-md border border-amber-200/80 bg-white/80 px-1.5 py-0.5 font-mono text-[9px] text-amber-700">{isMac ? "⌥ " : "Alt+"}{myWorkspaces.length + index >= 10 ? (isMac ? "⇧ " : "⇧+") : ""}{(myWorkspaces.length + index) % 10 === 9 ? "0" : ((myWorkspaces.length + index) % 10) + 1}</kbd>}
                         <span className="text-[9px] font-semibold text-amber-600">Inspect →</span>
                       </span>
                     </button>
@@ -403,6 +495,60 @@ export default function WorkspaceSwitcher({ darkMode = false, collapsed = false,
           </div>
         )}
       </div>
+
+      {switchBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={
+            "mm-pop-in fixed top-5 left-1/2 z-[80] -translate-x-1/2 flex items-center gap-3 rounded-2xl border px-4 py-3 shadow-[0_20px_54px_rgba(2,6,23,0.3)] backdrop-blur-xl min-w-[260px] max-w-[calc(100vw-2rem)] " +
+            (switchBanner.tone === "warn"
+              ? darkMode
+                ? "border-amber-500/40 bg-slate-900/95 text-amber-200"
+                : "border-amber-200 bg-white/95 text-amber-900"
+              : darkMode
+              ? "border-teal-500/40 bg-slate-900/95 text-slate-100"
+              : "border-[#C6DFD7] bg-white/95 text-slate-900")
+          }
+        >
+          {switchBanner.initial ? (
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F6E61] to-[#138574] text-sm font-bold text-white shadow-sm">
+              {switchBanner.tone === "switching" ? (
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/35 border-t-white" />
+              ) : (
+                switchBanner.initial
+              )}
+            </span>
+          ) : (
+            <span
+              className={
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-bold " +
+                (switchBanner.tone === "warn"
+                  ? "bg-amber-100 text-amber-700"
+                  : "bg-[#EAF6F1] text-[#0F6E61]")
+              }
+            >
+              {switchBanner.tone === "warn" ? "!" : "✓"}
+            </span>
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-bold leading-tight">{switchBanner.title}</p>
+            <p className={"mt-0.5 truncate text-[10px] " + (darkMode ? "text-slate-400" : "text-slate-500")}>
+              {switchBanner.subtitle}
+            </p>
+          </div>
+          <kbd
+            className={
+              "shrink-0 rounded-lg border px-2 py-0.5 font-mono text-[10px] font-bold " +
+              (darkMode
+                ? "border-slate-700 bg-slate-800 text-teal-300"
+                : "border-slate-200 bg-slate-50 text-slate-700")
+            }
+          >
+            {switchBanner.badge}
+          </kbd>
+        </div>
+      )}
 
       {showNameModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">

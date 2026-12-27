@@ -1,6 +1,7 @@
 import { useEffect, RefObject } from "react";
 
 interface UseDashboardShortcutsProps {
+  view?: "dashboard" | "transactions" | "add";
   amountInputRef: RefObject<HTMLInputElement | null>;
   filterBarRef: RefObject<HTMLDivElement | null>;
   filteredTransactions: any[];
@@ -16,6 +17,7 @@ interface UseDashboardShortcutsProps {
 }
 
 export function useDashboardShortcuts({
+  view,
   amountInputRef,
   filterBarRef,
   filteredTransactions,
@@ -24,13 +26,21 @@ export function useDashboardShortcuts({
   setFormData,
   canAddOrEdit,
   canDelete,
-  canManageMembers = false,
   handleEditClick,
   handleDelete,
   pushRoute,
 }: UseDashboardShortcutsProps) {
   useEffect(() => {
     const focusAmountClean = (nextType: "expense" | "income") => {
+      if (!canAddOrEdit) return;
+      if (view === "transactions") {
+        try {
+          sessionStorage.setItem("mm_new_tx_type", nextType);
+        } catch {}
+        pushRoute("/transactions/new");
+        return;
+      }
+      if (view !== "add") return;
       setFormData((prev: any) => ({
         ...prev,
         type: nextType,
@@ -48,31 +58,21 @@ export function useDashboardShortcuts({
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
 
-      if (e.altKey && (e.code === "KeyE" || e.key.toLowerCase() === "e" || e.key === "´")) {
-        e.preventDefault();
-        e.stopPropagation();
-        focusAmountClean("expense");
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.code === "KeyE" || e.key.toLowerCase() === "e" || e.key === "´")) {
+        if (view === "transactions" || view === "add") {
+          e.preventDefault();
+          e.stopPropagation();
+          focusAmountClean("expense");
+        }
         return;
       }
 
-      if (e.altKey && (e.code === "KeyI" || e.key.toLowerCase() === "i" || e.key === "ˆ")) {
-        e.preventDefault();
-        e.stopPropagation();
-        focusAmountClean("income");
-        return;
-      }
-
-      if (e.altKey && (e.code === "KeyM" || e.key.toLowerCase() === "m" || e.key === "µ")) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (canManageMembers) pushRoute("/members");
-        return;
-      }
-
-      if (e.altKey && (e.code === "KeyH" || e.key.toLowerCase() === "h" || e.key === "˙")) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (canManageMembers) pushRoute("/audit-logs");
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.code === "KeyI" || e.key.toLowerCase() === "i" || e.key === "ˆ")) {
+        if (view === "transactions" || view === "add") {
+          e.preventDefault();
+          e.stopPropagation();
+          focusAmountClean("income");
+        }
         return;
       }
 

@@ -27,7 +27,11 @@ export async function POST(req: Request) {
     const session = await getAuthSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    if (session.role === "guest") {
+    if (
+      session.role !== "admin" &&
+      session.role !== "manager" &&
+      session.role !== "employee"
+    ) {
       return NextResponse.json(
         { error: "Forbidden: Guests have read-only access and cannot add entries." },
         { status: 403 }

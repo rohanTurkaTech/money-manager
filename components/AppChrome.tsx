@@ -17,15 +17,15 @@ type RouteItem = { label: string; href: string; icon: IconName; shortcut?: strin
 
 const routeGroups: { label: string; items: RouteItem[] }[] = [
   { label: "Finance", items: [
-    { label: "Dashboard", href: "/", icon: "dashboard", shortcut: "Option+D" },
-    { label: "Transactions", href: "/transactions", icon: "transactions", shortcut: "Option+T" },
+    { label: "Dashboard", href: "/", icon: "dashboard", shortcut: "Alt+D" },
+    { label: "Transactions", href: "/transactions", icon: "transactions", shortcut: "Alt+T" },
     { label: "Analytics", href: "/analytics", icon: "analytics" },
   ] },
   { label: "Collaboration", items: [
-    { label: "Members & roles", href: "/members", icon: "team", privileged: true },
+    { label: "Members & roles", href: "/members", icon: "team", shortcut: "Alt+M", privileged: true },
   ] },
   { label: "System", items: [
-    { label: "Edit & activity history", href: "/audit-logs", icon: "history", privileged: true },
+    { label: "Edit & activity history", href: "/audit-logs", icon: "history", shortcut: "Alt+H", privileged: true },
     { label: "Auth system · fingerprints", href: "/auth-system", icon: "fingerprint", privileged: true },
     { label: "CSV export", href: "/export", icon: "export" },
   ] },
@@ -63,19 +63,19 @@ export default function AppChrome({ children }: { children: ReactNode }) {
   const { isSignedIn } = useUser();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [dark, setDark] = useState(false);
+  const [isMac, setIsMac] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [footerMenuOpen, setFooterMenuOpen] = useState(false);
-  const searchRef = useRef<HTMLInputElement | null>(null);
   const footerMenuRef = useRef<HTMLDivElement | null>(null);
 
   const isAuthPage = /^\/(login|register|sign-in|sign-up|verify-email|verify-otp|forgot-password|reset-password|sso-callback)(\/|$)/.test(pathname);
   const showSidebar = !isAuthPage;
 
   useEffect(() => {
+    const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || navigator.userAgent;
+    setIsMac(/mac|iphone|ipad|ipod/i.test(platform));
     const savedTheme = localStorage.getItem("mm_theme") === "dark";
     setDark(savedTheme);
     document.documentElement.dataset.theme = savedTheme ? "dark" : "light";
@@ -85,14 +85,6 @@ export default function AppChrome({ children }: { children: ReactNode }) {
         if (data?.user) setProfile({ name: data.user.name, email: data.user.email, role: data.user.role, authProvider: data.user.authProvider, isSuperAdmin: data.user.isSuperAdmin });
       })
       .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    const closeMenu = (event: MouseEvent) => {
-      if (footerMenuRef.current && !footerMenuRef.current.contains(event.target as Node)) setFooterMenuOpen(false);
-    };
-    document.addEventListener("mousedown", closeMenu);
-    return () => document.removeEventListener("mousedown", closeMenu);
   }, []);
 
   useEffect(() => {
@@ -122,49 +114,73 @@ export default function AppChrome({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onLogoutRequest = () => requestLogout();
+    const onToggleSidebar = () => setCollapsed((current) => !current);
+    const onToggleTheme = () => {
+      setDark((current) => {
+        const next = !current;
+        localStorage.setItem("mm_theme", next ? "dark" : "light");
+        document.documentElement.dataset.theme = next ? "dark" : "light";
+        window.dispatchEvent(new CustomEvent("mm:theme-change", { detail: next }));
+        return next;
+      });
+    };
+    const isPrivileged = Boolean(profile?.isSuperAdmin || ["admin", "manager"].includes(profile?.role || ""));
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || isTyping(event.target)) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setCollapsed(false);
-        setSearchQuery("");
-        window.setTimeout(() => searchRef.current?.focus(), 50);
+      if (!event.altKey || event.ctrlKey || event.metaKey) return;
+
+      if (event.shiftKey) {
+        if (event.code === "KeyL" || event.key.toLowerCase() === "l") {
+          event.preventDefault();
+          requestLogout();
+        }
+        return;
       }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === "KeyD") {
+
+      if (event.code === "KeyD") {
         event.preventDefault();
         setCollapsed(false);
-        setSearchQuery("");
         router.push("/");
         window.setTimeout(() => document.querySelector<HTMLElement>('[data-nav-href="/"]')?.focus(), 0);
-      }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === "KeyT") {
+      } else if (event.code === "KeyT") {
         event.preventDefault();
         router.push("/transactions");
-      }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === "KeyA") {
+      } else if (event.code === "KeyA") {
         event.preventDefault();
         router.push("/transactions/new");
-      }
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.code === "KeyP") {
+      } else if (event.code === "KeyP") {
         event.preventDefault();
         router.push("/profile");
-      }
-      if (event.altKey && event.shiftKey && (event.code === "KeyL" || event.key.toLowerCase() === "l")) {
+      } else if (event.code === "KeyM") {
+        if (isPrivileged) {
+          event.preventDefault();
+          router.push("/members");
+        }
+      } else if (event.code === "KeyH") {
+        if (isPrivileged) {
+          event.preventDefault();
+          router.push("/audit-logs");
+        }
+      } else if (event.code === "KeyB") {
         event.preventDefault();
-        requestLogout();
-      }
-      if (event.altKey && !event.shiftKey && event.code === "KeyS" && showSidebar) {
+        if (window.history.length > 1) router.back();
+        else router.push("/");
+      } else if (event.code === "KeyS" && showSidebar) {
         event.preventDefault();
         setCollapsed((current) => !current);
       }
     };
     window.addEventListener("mm:request-logout", onLogoutRequest);
+    window.addEventListener("mm:toggle-sidebar", onToggleSidebar);
+    window.addEventListener("mm:toggle-theme", onToggleTheme);
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("mm:request-logout", onLogoutRequest);
+      window.removeEventListener("mm:toggle-sidebar", onToggleSidebar);
+      window.removeEventListener("mm:toggle-theme", onToggleTheme);
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [requestLogout, router, showSidebar]);
+  }, [profile?.isSuperAdmin, profile?.role, requestLogout, router, showSidebar]);
 
   const toggleTheme = () => {
     const next = !dark;
@@ -175,17 +191,10 @@ export default function AppChrome({ children }: { children: ReactNode }) {
   };
 
   const canSeeRoute = (item: RouteItem) => !item.privileged || profile?.isSuperAdmin || ["admin", "manager"].includes(profile?.role || "");
-  const normalizeSearch = (value: string) => value.toLowerCase().replace(/option|⌥/g, "alt").replace(/command|⌘/g, "meta").replace(/[\s+]/g, "");
-  const matchesItemSearch = (item: RouteItem) => {
-    const query = normalizeSearch(searchQuery.trim());
-    return !query || [item.label, item.href, item.shortcut || ""].some((value) => normalizeSearch(value).includes(query));
-  };
-  const matchesGroupSearch = (label: string) => !searchQuery.trim() || label.toLowerCase().includes(searchQuery.trim().toLowerCase());
-  const visibleRoutes = routeGroups.flatMap((group) => group.items.filter((item) => canSeeRoute(item) && (matchesGroupSearch(group.label) || matchesItemSearch(item))));
 
   const routeLink = (item: RouteItem, compact = false) => {
     const active = item.href === "/" ? pathname === "/" : pathname === item.href;
-    return <Link key={item.href} href={item.href} data-nav-href={item.href} title={compact ? item.label : undefined} aria-current={active ? "page" : undefined} className={`workspace-nav-link ${active ? "workspace-nav-link-active" : ""} ${compact ? "workspace-nav-link-collapsed" : ""}`} onClick={() => { setMobileOpen(false); setSearchQuery(""); }}>
+    return <Link key={item.href} href={item.href} data-nav-href={item.href} title={compact ? item.label : undefined} aria-current={active ? "page" : undefined} className={`workspace-nav-link ${active ? "workspace-nav-link-active" : ""} ${compact ? "workspace-nav-link-collapsed" : ""}`} onClick={() => setMobileOpen(false)}>
       <span className="workspace-nav-icon"><SidebarIcon name={item.icon} /></span>{!collapsed && <span>{item.label}</span>}
     </Link>;
   };
@@ -197,48 +206,82 @@ export default function AppChrome({ children }: { children: ReactNode }) {
         <aside className={`workspace-sidebar ${collapsed ? "workspace-sidebar-collapsed" : ""} ${mobileOpen ? "workspace-sidebar-open" : ""}`}>
           <div className="workspace-sidebar-top">
             <div className="workspace-brand-row">
-              <Link href="/" className="workspace-brand" onClick={() => { setMobileOpen(false); setSearchQuery(""); }}>
+              <Link href="/" className="workspace-brand" onClick={() => setMobileOpen(false)}>
                 <MoneyManagerLogo size={40} />
                 {!collapsed && <span><strong>Money Manager</strong><small>AI finance workspace</small></span>}
               </Link>
               <button className="workspace-collapse" onClick={() => setCollapsed((current) => !current)} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "›" : "‹"}</button>
             </div>
-            <label className={`workspace-command ${collapsed ? "workspace-command-hidden" : ""}`}>
-              <SidebarIcon name="search" size={16} />
-              <input ref={searchRef} value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search pages or shortcuts" aria-label="Search pages by name or shortcut" aria-keyshortcuts="Control+K Meta+K" />
-              <kbd>⌘ K</kbd>
-            </label>
           </div>
 
           <nav className="workspace-nav" aria-label="Money Manager navigation">
             {routeGroups.map((group) => {
-              const items = group.items.filter((item) => canSeeRoute(item) && (matchesGroupSearch(group.label) || matchesItemSearch(item)));
+              const items = group.items.filter((item) => canSeeRoute(item));
               if (!items.length) return null;
               return <section className="workspace-nav-group" key={group.label} aria-label={group.label}>
                 {!collapsed && <p className="workspace-nav-caption">{group.label}</p>}
                 {items.map((item) => routeLink(item, collapsed))}
               </section>;
             })}
-            {visibleRoutes.length === 0 && <p className="px-3 py-4 text-xs text-stone-400">No matching pages.</p>}
           </nav>
 
-          <div className="workspace-sidebar-bottom">
+          <div className="workspace-sidebar-bottom" ref={footerMenuRef}>
             <WorkspaceSwitcher darkMode={dark} collapsed={collapsed} openUpward onSwitched={() => window.location.reload()} />
-            <div className="workspace-footer-row">
-              <Link href="/profile" className="workspace-profile-mini" title="Open profile · Option+P" onClick={() => setMobileOpen(false)}>
-              <span className="workspace-avatar">{profile?.name?.slice(0, 1).toUpperCase() || "M"}</span>
-              {!collapsed && <span className="workspace-profile-copy">
-                <span className="workspace-profile-heading"><strong>{profile?.name || "Your profile"}</strong>{profile?.role && <span className="workspace-role-badge">{profile.role}</span>}</span>
-                <small>{profile?.email || "Manage account details"}</small>
-              </span>}
+
+            <div className={`workspace-account-card ${collapsed ? "workspace-account-card-collapsed" : ""}`}>
+              <Link
+                href="/profile"
+                className="workspace-profile-mini"
+                title={`Open profile · ${isMac ? "Option+P" : "Alt+P"}`}
+                onClick={() => setMobileOpen(false)}
+              >
+                <span className="workspace-avatar">{profile?.name?.slice(0, 1).toUpperCase() || "M"}</span>
+                {!collapsed && (
+                  <span className="workspace-profile-copy">
+                    <span className="workspace-profile-heading">
+                      <strong>{profile?.name || "Your profile"}</strong>
+                      {profile?.role && <span className="workspace-role-badge">{profile.role}</span>}
+                    </span>
+                    <small>{profile?.email || "Manage account details"}</small>
+                  </span>
+                )}
               </Link>
-              <div className="workspace-footer-actions">
-                <button type="button" className={`workspace-theme-toggle ${dark ? "is-dark" : ""}`} onClick={toggleTheme} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}><SidebarIcon name="theme" size={17} /></button>
-                <Link href="/settings" aria-label="Settings" title="Settings" className={`workspace-sidebar-setting ${pathname === "/settings" ? "workspace-sidebar-setting-active" : ""}`} onClick={() => setMobileOpen(false)}><SidebarIcon name="settings" size={17} /></Link>
-                <div className="workspace-more-wrap" ref={footerMenuRef}>
-                  <button type="button" className="workspace-footer-more" aria-label="More account options" aria-expanded={footerMenuOpen} title="More options" onClick={() => setFooterMenuOpen((open) => !open)}><SidebarIcon name="more" size={18} /></button>
-                  {footerMenuOpen && <div className="workspace-more-menu"><button type="button" onClick={() => { setFooterMenuOpen(false); requestLogout(); }}>Log out <span>⌥ ⇧ L</span></button></div>}
-                </div>
+
+              <div className="workspace-utility-bar">
+                <button
+                  type="button"
+                  className="workspace-utility-btn"
+                  onClick={toggleTheme}
+                  aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+                  title={dark ? "Light mode" : "Dark mode"}
+                >
+                  <SidebarIcon name="theme" size={15} />
+                  {!collapsed && <span>{dark ? "Light" : "Dark"}</span>}
+                </button>
+                <Link
+                  href="/settings"
+                  aria-label="Settings"
+                  title="Settings"
+                  className={`workspace-utility-btn ${pathname === "/settings" ? "workspace-utility-btn-active" : ""}`}
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <SidebarIcon name="settings" size={15} />
+                  {!collapsed && <span>Settings</span>}
+                </Link>
+                <button
+                  type="button"
+                  className="workspace-utility-btn workspace-utility-btn-danger"
+                  onClick={requestLogout}
+                  aria-label="Log out"
+                  title={`Log out · ${isMac ? "Option+Shift+L" : "Alt+Shift+L"}`}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width={15} height={15} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                    <path d="m16 17 5-5-5-5" />
+                    <path d="M21 12H9" />
+                  </svg>
+                  {!collapsed && <span>Log out</span>}
+                </button>
               </div>
             </div>
           </div>

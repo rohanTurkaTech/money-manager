@@ -180,12 +180,6 @@ export default function MembersPage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && (e.code === "KeyB" || e.key.toLowerCase() === "b" || e.key === "∫")) {
-        e.preventDefault();
-        router.push("/");
-        return;
-      }
-
       const activeEl = document.activeElement as HTMLElement | null;
       const formElements = [
         nameInputRef.current,

@@ -32,6 +32,7 @@ export default function AiExpenseChatbot({
 }: AiExpenseChatbotProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [isMac, setIsMac] = useState(false);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
@@ -140,11 +141,25 @@ export default function AiExpenseChatbot({
   }, [messages]);
 
   useEffect(() => {
+    const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || navigator.userAgent;
+    setIsMac(/mac|iphone|ipad|ipod/i.test(platform));
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;
-      if (event.altKey && !event.ctrlKey && !event.metaKey && (event.code === "KeyK" || event.key.toLowerCase() === "k")) {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.code === "KeyK" || event.key.toLowerCase() === "k")) {
         event.preventDefault();
-        setOpen(true);
+        setOpen((prev) => {
+          if (prev) {
+            window.dispatchEvent(new Event("mm:stop-voice-assistant"));
+            if (audioRef.current) {
+              audioRef.current.pause();
+              audioRef.current = null;
+            }
+          }
+          return !prev;
+        });
       } else if (event.key === "Escape" && open) {
         event.preventDefault();
         event.stopPropagation();
@@ -157,9 +172,14 @@ export default function AiExpenseChatbot({
 
   useEffect(() => {
     const openFromHeader = () => setOpen(true);
+    const closeFromVoice = () => closeAssistant();
     window.addEventListener("mm:open-ai-assistant", openFromHeader);
-    return () => window.removeEventListener("mm:open-ai-assistant", openFromHeader);
-  }, []);
+    window.addEventListener("mm:voice-assistant-closed", closeFromVoice);
+    return () => {
+      window.removeEventListener("mm:open-ai-assistant", openFromHeader);
+      window.removeEventListener("mm:voice-assistant-closed", closeFromVoice);
+    };
+  }, [closeAssistant]);
 
   useEffect(() => () => audioRef.current?.pause(), []);
 
@@ -188,7 +208,7 @@ export default function AiExpenseChatbot({
             <span className="text-base">🤖</span>
             <div>
               <p className="text-xs font-bold leading-none">Money Manager AI</p>
-              <p className="text-[10px] text-teal-100 mt-0.5">Option+K to open · Esc to close</p>
+              <p className="text-[10px] text-teal-100 mt-0.5">{isMac ? "Option+K" : "Alt+K"} toggle · {isMac ? "Option+V" : "Alt+V"} voice · Esc close</p>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
@@ -250,8 +270,8 @@ export default function AiExpenseChatbot({
       {showTrigger && <button
         type="button"
         onClick={() => open ? closeAssistant() : setOpen(true)}
-        title="AI Assistant · Option+K · Voice: Option+V"
-        className="px-4 py-3 rounded-full bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold shadow-lg flex items-center gap-2 transition cursor-pointer"
+        title={`AI Assistant · ${isMac ? "Option+K" : "Alt+K"} · Voice: ${isMac ? "Option+V" : "Alt+V"}`}
+        className="px-4 py-3 rounded-full bg-gradient-to-r from-[#0F6E61] to-[#138574] hover:from-[#0B5D52] hover:to-[#0F6E61] text-white text-xs font-bold shadow-[0_10px_28px_rgba(15,110,97,0.32)] flex items-center gap-2 transition hover:-translate-y-0.5 cursor-pointer"
       >
         <span>🤖</span>
         <span>{open ? "Close AI" : "AI Assistant"}</span>

@@ -187,7 +187,7 @@ Active Workspace: "${session.workspaceName}" | Current User: "${session.name}" |
 MULTI-WORKSPACE KNOWLEDGE: Users can belong to multiple workspaces and switch between them using the top-left Workspace Switcher dropdown in the sidebar. Only Admins can create a new workspace ("+ Create New Workspace") or rename a workspace. Every workspace has completely isolated transactions and stats.
 ROLE PERMISSIONS (ENFORCE STRICTLY):
 - "admin" & "manager": Full access to add, edit any entry, delete any entry, view analytics, audit logs, and members.
-- "employee": Can ONLY add entries and edit entries where ownerId=="${session.userId}" or by=="${session.name}". CANNOT delete ANY transaction and CANNOT open /audit-logs or /members. If Employee asks to delete, set action="answer" and say: "Sorry sir, aap Employee role mein hain aur Employees ko transactions delete karne ki permission nahi hai. Sirf Admin ya Manager hi delete kar sakte hain."
+- "employee": Can ONLY add entries and edit entries where ownerId=="${session.userId}" (or by=="${session.name}" only when ownerId is empty). CANNOT delete ANY transaction and CANNOT open /audit-logs or /members. If Employee asks to delete, set action="answer" and say: "Sorry sir, aap Employee role mein hain aur Employees ko transactions delete karne ki permission nahi hai. Sirf Admin ya Manager hi delete kar sakte hain."
 - "guest": READ-ONLY. Cannot add, edit, or delete anything.
 
 EXACT IST CALENDAR REFERENCE (Compute ANY past or future relative date accurately!):
@@ -355,7 +355,9 @@ DECISION RULES:
     if (result.action === "delete_now" && result.targetId) {
       if (session.role !== "admin" && session.role !== "manager") {
         result.spokenReply =
-          "Sorry sir, aap Employee role mein hain aur Employees ko transactions delete karne ki permission nahi hai.";
+          session.role === "guest"
+            ? "Sorry sir, Guest role sirf read-only hai. Aap transactions delete nahi kar sakte."
+            : "Sorry sir, aap Employee role mein hain aur Employees ko transactions delete karne ki permission nahi hai.";
       } else {
         const toDel = await TransactionModel.findOne({
           _id: result.targetId,
@@ -387,9 +389,11 @@ DECISION RULES:
           userId: session.workspaceId,
         });
         if (existing) {
-          const isOwner =
-            existing.createdById?.toString() === session.userId ||
-            existing.createdByName === session.name;
+          const isOwnerById =
+            existing.createdById && existing.createdById.toString() === session.userId;
+          const isOwnerByName =
+            !existing.createdById && existing.createdByName === session.name;
+          const isOwner = Boolean(isOwnerById || isOwnerByName);
           if (session.role === "employee" && !isOwner) {
             result.spokenReply = `Sorry sir, yeh entry ${existing.createdByName || "kisi aur member"} ne add ki hai. Employee sirf apni entry hi edit kar sakti hai.`;
           } else {
