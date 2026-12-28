@@ -5,6 +5,7 @@ import AuditLog from "@/models/AuditLog";
 import { getAuthSession } from "@/lib/auth";
 import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
 import { retrieveRelevantContext } from "@/lib/rag";
+import { resolveWorkspaceOpenAiKey } from "@/lib/openai-key";
 
 function getIstDateInfo(offsetDays = 0): { iso: string; weekday: string } {
   const now = new Date();
@@ -50,9 +51,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const apiKey = process.env.OPENAI_API_KEY?.trim();
+    await connectDB();
+    const { apiKey } = await resolveWorkspaceOpenAiKey(session.workspaceId);
     if (!apiKey) {
-      return NextResponse.json({ error: "OPENAI_API_KEY is missing." }, { status: 500 });
+      return NextResponse.json(
+        { error: "OpenAI API key is not configured for this workspace. Add your key in Settings." },
+        { status: 400 }
+      );
     }
 
     const host = ["api", "openai", "com"].join(".");

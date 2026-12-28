@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { getAuthSession } from "@/lib/auth";
 import { syncWorkspaceVectors } from "@/lib/rag";
+import { resolveWorkspaceOpenAiKey } from "@/lib/openai-key";
 
 export async function POST() {
   try {
@@ -10,12 +11,14 @@ export async function POST() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const apiKey = process.env.OPENAI_API_KEY?.trim();
-    if (!apiKey) {
-      return NextResponse.json({ error: "OPENAI_API_KEY is missing on the server." }, { status: 500 });
-    }
-
     await connectDB();
+    const { apiKey } = await resolveWorkspaceOpenAiKey(session.workspaceId);
+    if (!apiKey) {
+      return NextResponse.json(
+        { error: "OpenAI API key is not configured for this workspace. Add your key in Settings." },
+        { status: 400 }
+      );
+    }
     const stats = await syncWorkspaceVectors(session.workspaceId, apiKey);
 
     return NextResponse.json(

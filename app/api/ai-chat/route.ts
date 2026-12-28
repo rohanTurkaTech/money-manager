@@ -5,6 +5,7 @@ import AuditLog from "@/models/AuditLog";
 import { getAuthSession } from "@/lib/auth";
 import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
 import { retrieveRelevantContext } from "@/lib/rag";
+import { resolveWorkspaceOpenAiKey } from "@/lib/openai-key";
 
 interface ParsedTxItem {
   type: "expense" | "income";
@@ -48,11 +49,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const apiKey = process.env.OPENAI_API_KEY?.trim();
+    await connectDB();
+    const { apiKey } = await resolveWorkspaceOpenAiKey(session.workspaceId);
     if (!apiKey) {
       return NextResponse.json(
-        { error: "OPENAI_API_KEY is missing on the server." },
-        { status: 500 }
+        { error: "OpenAI API key is not configured for this workspace. Add your key in Settings." },
+        { status: 400 }
       );
     }
 

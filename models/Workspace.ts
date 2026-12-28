@@ -5,6 +5,8 @@ export interface IWorkspace extends Document {
   slug: string;
   ownerId: mongoose.Types.ObjectId;
   isActive: boolean;
+  openaiApiKeyEncrypted?: string;
+  openaiKeyUpdatedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -15,6 +17,8 @@ const WorkspaceSchema = new Schema<IWorkspace>(
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
     ownerId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
     isActive: { type: Boolean, default: true },
+    openaiApiKeyEncrypted: { type: String, select: false },
+    openaiKeyUpdatedAt: { type: Date },
   },
   { timestamps: true }
 );
