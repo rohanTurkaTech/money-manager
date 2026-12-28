@@ -20,7 +20,7 @@ export async function GET(req: Request) {
     let allowCredentials: Array<{ id: string; transports?: any[] }> | undefined = undefined;
 
     if (email) {
-      const user = await User.findOne({ email }).lean();
+      const user = await User.collection.findOne({ email });
       if (!user || !Array.isArray((user as any).passkeys) || (user as any).passkeys.length === 0) {
         return NextResponse.json(
           { error: "No passkey found for this email. Sign in with password first and add a passkey in Profile." },
@@ -74,15 +74,25 @@ export async function POST(req: Request) {
     }
 
     await connectDB();
-    const user = await User.findOne({ "passkeys.credentialID": credential.id });
-    if (!user) {
+    const rawId = String(credential.id || "").replace(/=+$/, "");
+    const userDoc = await User.collection.findOne({
+      "passkeys.credentialID": { $in: [credential.id, rawId] },
+    });
+    if (!userDoc) {
       return NextResponse.json(
-        { error: "Passkey not recognized. Please sign in with password and register this passkey in Profile." },
+        { error: `Passkey ID (${rawId.slice(0, 8)}...) not found in DB. Please remove old localhost passkeys in Chrome Password Manager or add a fresh passkey in Profile.` },
         { status: 404 }
       );
     }
 
-    const storedPk = (user.passkeys || []).find((pk: any) => pk.credentialID === credential.id);
+    const user = await User.findById(userDoc._id);
+    if (!user) {
+      return NextResponse.json({ error: "User account not found." }, { status: 404 });
+    }
+
+    const storedPk = (userDoc.passkeys || []).find(
+      (pk: any) => pk.credentialID === credential.id || pk.credentialID === rawId
+    );
     if (!storedPk) {
       return NextResponse.json({ error: "Passkey credential not found." }, { status: 404 });
     }
