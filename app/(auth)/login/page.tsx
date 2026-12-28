@@ -248,10 +248,24 @@ function LoginFormContent() {
         type="button"
         disabled={passkeyLoading || loading}
         onClick={handlePasskeyLogin}
-        className="mt-3 w-full py-2.5 px-4 bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold rounded-xl shadow-sm transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+        className="mt-3 w-full py-2.5 px-4 bg-teal-50/70 hover:bg-teal-100/70 border border-teal-200/90 text-teal-900 text-sm font-semibold rounded-xl shadow-xs transition flex items-center justify-center gap-2.5 disabled:opacity-60 cursor-pointer"
       >
-        <span>🔐</span>
-        <span>{passkeyLoading ? "Verifying Touch ID / Passkey..." : "Sign in with Passkey (Touch ID)"}</span>
+        {passkeyLoading ? (
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal-700/30 border-t-teal-700" />
+        ) : (
+          <svg className="h-4 w-4 text-teal-700 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" />
+            <path d="M14 13.12c0 2.38 0 6.38-1 8.88" />
+            <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" />
+            <path d="M2 12a10 10 0 0 1 18-6" />
+            <path d="M2 16h.01" />
+            <path d="M21.8 16c.2-2 .131-5.354 0-6" />
+            <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" />
+            <path d="M8.65 22c.21-.66.45-1.32.57-2" />
+            <path d="M9 6.8a6 6 0 0 1 9 5.2v2" />
+          </svg>
+        )}
+        <span>{passkeyLoading ? "Verifying Passkey..." : "Sign in with Passkey"}</span>
       </button>
       <ClerkGoogleButton label="Continue with Google" />
     </div>
