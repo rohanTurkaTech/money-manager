@@ -147,6 +147,9 @@ export default function AppChrome({ children }: { children: ReactNode }) {
         router.push("/transactions");
       } else if (event.code === "KeyA") {
         event.preventDefault();
+        router.push("/analytics");
+      } else if (event.code === "KeyN") {
+        event.preventDefault();
         router.push("/transactions/new");
       } else if (event.code === "KeyP") {
         event.preventDefault();
@@ -192,9 +195,15 @@ export default function AppChrome({ children }: { children: ReactNode }) {
 
   const canSeeRoute = (item: RouteItem) => !item.privileged || profile?.isSuperAdmin || ["admin", "manager"].includes(profile?.role || "");
 
+  const routeTargetId = (href: string) => {
+    if (href === "/") return "nav-dashboard";
+    if (href === "/transactions/new") return "new-transaction";
+    return `nav-${href.replace(/^\//, "")}`;
+  };
+
   const routeLink = (item: RouteItem, compact = false) => {
     const active = item.href === "/" ? pathname === "/" : pathname === item.href;
-    return <Link key={item.href} href={item.href} data-nav-href={item.href} title={compact ? item.label : undefined} aria-current={active ? "page" : undefined} className={`workspace-nav-link ${active ? "workspace-nav-link-active" : ""} ${compact ? "workspace-nav-link-collapsed" : ""}`} onClick={() => setMobileOpen(false)}>
+    return <Link key={item.href} href={item.href} data-nav-href={item.href} data-shortcut-target={routeTargetId(item.href)} title={compact ? item.label : undefined} aria-current={active ? "page" : undefined} className={`workspace-nav-link ${active ? "workspace-nav-link-active" : ""} ${compact ? "workspace-nav-link-collapsed" : ""}`} onClick={() => setMobileOpen(false)}>
       <span className="workspace-nav-icon"><SidebarIcon name={item.icon} /></span>{!collapsed && <span>{item.label}</span>}
     </Link>;
   };
@@ -210,7 +219,7 @@ export default function AppChrome({ children }: { children: ReactNode }) {
                 <MoneyManagerLogo size={40} />
                 {!collapsed && <span><strong>Money Manager</strong><small>AI finance workspace</small></span>}
               </Link>
-              <button className="workspace-collapse" onClick={() => setCollapsed((current) => !current)} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "›" : "‹"}</button>
+              <button data-shortcut-target="toggle-sidebar" className="workspace-collapse" onClick={() => setCollapsed((current) => !current)} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? "›" : "‹"}</button>
             </div>
           </div>
 
@@ -231,6 +240,7 @@ export default function AppChrome({ children }: { children: ReactNode }) {
             <div className={`workspace-account-card ${collapsed ? "workspace-account-card-collapsed" : ""}`}>
               <Link
                 href="/profile"
+                data-shortcut-target="nav-profile"
                 className="workspace-profile-mini"
                 title={`Open profile · ${isMac ? "Option+P" : "Alt+P"}`}
                 onClick={() => setMobileOpen(false)}
@@ -250,6 +260,7 @@ export default function AppChrome({ children }: { children: ReactNode }) {
               <div className="workspace-utility-bar">
                 <button
                   type="button"
+                  data-shortcut-target="toggle-theme"
                   className="workspace-utility-btn"
                   onClick={toggleTheme}
                   aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
@@ -260,6 +271,7 @@ export default function AppChrome({ children }: { children: ReactNode }) {
                 </button>
                 <Link
                   href="/settings"
+                  data-shortcut-target="nav-settings"
                   aria-label="Settings"
                   title="Settings"
                   className={`workspace-utility-btn ${pathname === "/settings" ? "workspace-utility-btn-active" : ""}`}
@@ -270,6 +282,7 @@ export default function AppChrome({ children }: { children: ReactNode }) {
                 </Link>
                 <button
                   type="button"
+                  data-shortcut-target="logout"
                   className="workspace-utility-btn workspace-utility-btn-danger"
                   onClick={requestLogout}
                   aria-label="Log out"

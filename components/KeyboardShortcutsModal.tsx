@@ -2,6 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import {
+  consumePendingHighlight,
+  HIGHLIGHT_EVENT,
+  highlightShortcutTarget,
+  scheduleHighlightTarget,
+  type HighlightEventDetail,
+} from "@/lib/highlightTarget";
 
 interface ShortcutItem {
   keys: string[];
@@ -17,15 +24,19 @@ interface CommandAction {
   id: string;
   label: string;
   description: string;
-  category: "Quick Create" | "Navigation" | "AI & Voice" | "System";
+  category: "Quick Create" | "Filter" | "Navigation" | "AI & Voice" | "System";
   shortcutKeys: string[];
   keywords: string;
+  targetId?: string;
   privileged?: boolean;
   requiresWrite?: boolean;
   runType:
     | "route"
     | "new-expense"
     | "new-income"
+    | "filter-all"
+    | "filter-income"
+    | "filter-expense"
     | "import-csv"
     | "open-ai"
     | "toggle-voice"
@@ -58,7 +69,8 @@ interface GoChordOption {
 const OVERLAY_SHORTCUTS: OverlayShortcut[] = [
   { code: "KeyD", label: "D", description: "Dashboard" },
   { code: "KeyT", label: "T", description: "Transactions" },
-  { code: "KeyA", label: "A", description: "New Transaction" },
+  { code: "KeyA", label: "A", description: "Analytics" },
+  { code: "KeyN", label: "N", description: "New Transaction" },
   { code: "KeyP", label: "P", description: "Profile" },
   { code: "KeyE", label: "E", description: "Expense (Tx page)" },
   { code: "KeyI", label: "I", description: "Income (Tx page)" },
@@ -70,6 +82,10 @@ const OVERLAY_SHORTCUTS: OverlayShortcut[] = [
   { code: "KeyB", label: "B", description: "Go Back" },
   { code: "KeyS", label: "S", description: "Toggle Sidebar" },
   { code: "Digit1", label: "1–0", description: "Switch workspace" },
+  { code: "KeyE", label: "⇧E", description: "Filter Expense", shift: true },
+  { code: "KeyI", label: "⇧I", description: "Filter Income", shift: true },
+  { code: "KeyA", label: "⇧A", description: "Show All Tx", shift: true },
+  { code: "KeyT", label: "⇧T", description: "Toggle Theme", shift: true },
   { code: "KeyL", label: "⇧L", description: "Log out", shift: true },
 ];
 
@@ -78,7 +94,9 @@ const GO_CHORD_OPTIONS: GoChordOption[] = [
   { key: "T", code: "KeyT", label: "Transactions", description: "Search & edit history", route: "/transactions" },
   { key: "N", code: "KeyN", label: "New Transaction", description: "Record income or expense", route: "/transactions/new" },
   { key: "A", code: "KeyA", label: "Analytics", description: "Charts & spending trends", route: "/analytics" },
+  { key: "X", code: "KeyX", label: "CSV Export", description: "Download statement", route: "/export" },
   { key: "P", code: "KeyP", label: "Profile", description: "Account details", route: "/profile" },
+  { key: "S", code: "KeyS", label: "Settings", description: "Theme & shortcuts", route: "/settings" },
   { key: "M", code: "KeyM", label: "Members", description: "Team & roles", route: "/members", privileged: true },
   { key: "H", code: "KeyH", label: "History", description: "Edit & activity logs", route: "/audit-logs", privileged: true },
   { key: "F", code: "KeyF", label: "Auth System", description: "Security & fingerprints", route: "/auth-system", privileged: true },
@@ -89,11 +107,11 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: "Command Palette, Quick Go & Guide",
     items: [
-      { keys: ["PRIMARY", "K"], description: "Open searchable Command Palette" },
+      { keys: ["PRIMARY", "K"], description: "Open Command Palette (search income/expense shortcuts, filter & highlight buttons)" },
       { keys: ["S"], description: "Open / close this Keyboard Shortcuts guide" },
-      { keys: ["G"], description: "Open quick Go-to popup (D / T / N / A / P / M / H / F / L)" },
+      { keys: ["G"], description: "Open quick Go-to popup (D / T / N / A / X / P / S / M / H / F / L)" },
       { keys: ["ALT", "hold"], description: "Show live shortcut overlay (detects unrecognized keys)" },
-      { keys: ["Esc"], description: "Close active modal, palette, popup, or overlay" },
+      { keys: ["Esc"], description: "Close active modal/popup, or exit focused input/search to use shortcuts" },
     ],
   },
   {
@@ -103,7 +121,9 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ["G", "T"], description: "Go to Transactions" },
       { keys: ["G", "N"], description: "Go to New Transaction page" },
       { keys: ["G", "A"], description: "Go to Analytics" },
+      { keys: ["G", "X"], description: "Go to CSV Export" },
       { keys: ["G", "P"], description: "Go to Profile" },
+      { keys: ["G", "S"], description: "Go to Settings" },
       { keys: ["G", "M"], description: "Go to Members page (Admins & Managers)" },
       { keys: ["G", "H"], description: "Go to Edit & Activity History (Admins & Managers)" },
       { keys: ["G", "F"], description: "Go to Auth System & Fingerprints (Admins & Managers)" },
@@ -116,6 +136,10 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ["ALT", "E"], description: "New Expense & focus amount (Transactions / New Transaction)" },
       { keys: ["ALT", "I"], description: "New Income & focus amount (Transactions / New Transaction)" },
       { keys: ["ALT", "U"], description: "Open Import CSV modal (Transactions page only)" },
+      { keys: ["E"], description: "Open CSV Export (Transactions / New Transaction, when no row selected)" },
+      { keys: ["ALT", "Shift", "E"], description: "Filter transactions: Expense only" },
+      { keys: ["ALT", "Shift", "I"], description: "Filter transactions: Income only" },
+      { keys: ["ALT", "Shift", "A"], description: "Show all transactions (reset filter)" },
       { keys: ["↑", "↓"], description: "Navigate through Transactions list & filters" },
       { keys: ["E"], description: "Edit currently highlighted transaction" },
       { keys: ["Del"], description: "Delete currently highlighted transaction (Admins & Managers)" },
@@ -134,12 +158,14 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     items: [
       { keys: ["ALT", "D"], description: "Open Dashboard" },
       { keys: ["ALT", "T"], description: "Open Transactions" },
-      { keys: ["ALT", "A"], description: "Open New Transaction page" },
+      { keys: ["ALT", "A"], description: "Open Analytics" },
+      { keys: ["ALT", "N"], description: "Open New Transaction page" },
       { keys: ["ALT", "P"], description: "Open Profile" },
       { keys: ["ALT", "M"], description: "Open Members (Admins & Managers)" },
       { keys: ["ALT", "H"], description: "Open Edit & Activity History (Admins & Managers)" },
       { keys: ["ALT", "B"], description: "Go back to previous page" },
       { keys: ["ALT", "S"], description: "Collapse / expand sidebar" },
+      { keys: ["ALT", "Shift", "T"], description: "Toggle Dark / Light theme" },
       { keys: ["ALT", "1–9 / 0"], description: "Switch to workspaces 1 through 10" },
       { keys: ["ALT", "Shift", "1–9 / 0"], description: "Switch to workspaces 11 through 20" },
       { keys: ["ALT", "Shift", "L"], description: "Log out after confirmation" },
@@ -153,8 +179,9 @@ const COMMAND_ACTIONS: CommandAction[] = [
     label: "New Transaction",
     description: "Open the new transaction form",
     category: "Quick Create",
-    shortcutKeys: ["G", "N"],
-    keywords: "new add transaction create record entry",
+    shortcutKeys: ["ALT", "N"],
+    keywords: "new add transaction create record entry g n",
+    targetId: "new-transaction",
     requiresWrite: true,
     runType: "route",
     route: "/transactions/new",
@@ -166,6 +193,7 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "Quick Create",
     shortcutKeys: ["ALT", "E"],
     keywords: "expense debit spend out add new",
+    targetId: "new-expense",
     requiresWrite: true,
     runType: "new-expense",
   },
@@ -176,8 +204,39 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "Quick Create",
     shortcutKeys: ["ALT", "I"],
     keywords: "income credit earn salary add new",
+    targetId: "new-income",
     requiresWrite: true,
     runType: "new-income",
+  },
+  {
+    id: "filter-expense",
+    label: "Filter: Expense Only",
+    description: "Show only expense transactions & highlight the Expense filter",
+    category: "Filter",
+    shortcutKeys: ["ALT", "Shift", "E"],
+    keywords: "filter expense debit spend out transactions list",
+    targetId: "filter-expense",
+    runType: "filter-expense",
+  },
+  {
+    id: "filter-income",
+    label: "Filter: Income Only",
+    description: "Show only income transactions & highlight the Income filter",
+    category: "Filter",
+    shortcutKeys: ["ALT", "Shift", "I"],
+    keywords: "filter income credit salary earn transactions list",
+    targetId: "filter-income",
+    runType: "filter-income",
+  },
+  {
+    id: "filter-all",
+    label: "Show All Transactions",
+    description: "Reset type filter to show all income & expenses",
+    category: "Filter",
+    shortcutKeys: ["ALT", "Shift", "A"],
+    keywords: "filter all reset clear transactions list",
+    targetId: "filter-all",
+    runType: "filter-all",
   },
   {
     id: "import-csv",
@@ -186,6 +245,7 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "Quick Create",
     shortcutKeys: ["ALT", "U"],
     keywords: "import csv upload bulk file sheet",
+    targetId: "import-csv",
     requiresWrite: true,
     runType: "import-csv",
   },
@@ -196,6 +256,7 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "Navigation",
     shortcutKeys: ["ALT", "D"],
     keywords: "home overview dashboard stats summary",
+    targetId: "nav-dashboard",
     runType: "route",
     route: "/",
   },
@@ -206,6 +267,7 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "Navigation",
     shortcutKeys: ["ALT", "T"],
     keywords: "transactions history entries ledger list",
+    targetId: "nav-transactions",
     runType: "route",
     route: "/transactions",
   },
@@ -214,8 +276,9 @@ const COMMAND_ACTIONS: CommandAction[] = [
     label: "Analytics",
     description: "Charts, category trends & spending breakdown",
     category: "Navigation",
-    shortcutKeys: [],
+    shortcutKeys: ["ALT", "A"],
     keywords: "analytics charts graphs breakdown reports",
+    targetId: "nav-analytics",
     runType: "route",
     route: "/analytics",
   },
@@ -226,6 +289,7 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "Navigation",
     shortcutKeys: ["ALT", "M"],
     keywords: "members team invite roles admin manager employee guest",
+    targetId: "nav-members",
     privileged: true,
     runType: "route",
     route: "/members",
@@ -237,6 +301,7 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "Navigation",
     shortcutKeys: ["ALT", "H"],
     keywords: "audit logs history activity edits deletes",
+    targetId: "nav-audit-logs",
     privileged: true,
     runType: "route",
     route: "/audit-logs",
@@ -246,8 +311,9 @@ const COMMAND_ACTIONS: CommandAction[] = [
     label: "Auth System · Fingerprints",
     description: "Security events and login device history",
     category: "Navigation",
-    shortcutKeys: [],
+    shortcutKeys: ["G", "F"],
     keywords: "auth security fingerprint device login access",
+    targetId: "nav-auth-system",
     privileged: true,
     runType: "route",
     route: "/auth-system",
@@ -255,10 +321,11 @@ const COMMAND_ACTIONS: CommandAction[] = [
   {
     id: "nav-export",
     label: "CSV Export",
-    description: "Download workspace transactions statement",
+    description: "Download workspace transactions statement (E on Transactions / New Transaction)",
     category: "Navigation",
-    shortcutKeys: [],
-    keywords: "export download csv statement backup",
+    shortcutKeys: ["E"],
+    keywords: "export download csv statement backup g x",
+    targetId: "export-download",
     runType: "route",
     route: "/export",
   },
@@ -269,6 +336,7 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "Navigation",
     shortcutKeys: ["ALT", "P"],
     keywords: "profile account name email details",
+    targetId: "nav-profile",
     runType: "route",
     route: "/profile",
   },
@@ -277,8 +345,9 @@ const COMMAND_ACTIONS: CommandAction[] = [
     label: "Settings",
     description: "Appearance, theme & shortcut reference",
     category: "Navigation",
-    shortcutKeys: [],
+    shortcutKeys: ["G", "S"],
     keywords: "settings preferences theme dark light mode",
+    targetId: "nav-settings",
     runType: "route",
     route: "/settings",
   },
@@ -298,6 +367,7 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "AI & Voice",
     shortcutKeys: ["ALT", "K"],
     keywords: "ai assistant chat gpt ask money manager",
+    targetId: "open-ai",
     runType: "open-ai",
   },
   {
@@ -307,6 +377,7 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "AI & Voice",
     shortcutKeys: ["ALT", "V"],
     keywords: "voice mic assistant speak listen",
+    targetId: "toggle-voice",
     runType: "toggle-voice",
   },
   {
@@ -316,6 +387,7 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "System",
     shortcutKeys: ["ALT", "S"],
     keywords: "sidebar collapse expand menu navigation",
+    targetId: "toggle-sidebar",
     runType: "toggle-sidebar",
   },
   {
@@ -323,8 +395,9 @@ const COMMAND_ACTIONS: CommandAction[] = [
     label: "Toggle Dark / Light Theme",
     description: "Switch workspace color appearance",
     category: "System",
-    shortcutKeys: [],
+    shortcutKeys: ["ALT", "Shift", "T"],
     keywords: "dark light mode theme appearance color",
+    targetId: "toggle-theme",
     runType: "toggle-theme",
   },
   {
@@ -343,6 +416,7 @@ const COMMAND_ACTIONS: CommandAction[] = [
     category: "System",
     shortcutKeys: ["ALT", "Shift", "L"],
     keywords: "logout sign out exit account",
+    targetId: "logout",
     runType: "logout",
   },
 ];
@@ -417,6 +491,10 @@ export default function KeyboardShortcutsModal() {
   const [cmdSearch, setCmdSearch] = useState("");
   const [selectedCmdIdx, setSelectedCmdIdx] = useState(0);
   const cmdInputRef = useRef<HTMLInputElement | null>(null);
+  const cmdItemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const [guideToast, setGuideToast] = useState<{ label: string; shortcutHint?: string } | null>(null);
+  const guideToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refreshRole = useCallback(() => {
     const cached = getCachedRole();
@@ -475,6 +553,38 @@ export default function KeyboardShortcutsModal() {
     [router]
   );
 
+  useEffect(() => {
+    const onHighlighted = (event: Event) => {
+      const detail = (event as CustomEvent<HighlightEventDetail>).detail;
+      if (!detail?.label && !detail?.shortcutHint) return;
+      if (guideToastTimerRef.current) clearTimeout(guideToastTimerRef.current);
+      setGuideToast({
+        label: detail.label || detail.targetId,
+        shortcutHint: detail.shortcutHint,
+      });
+      guideToastTimerRef.current = setTimeout(() => {
+        setGuideToast(null);
+      }, detail.durationMs || 2800);
+    };
+    window.addEventListener(HIGHLIGHT_EVENT, onHighlighted);
+    return () => {
+      window.removeEventListener(HIGHLIGHT_EVENT, onHighlighted);
+      if (guideToastTimerRef.current) clearTimeout(guideToastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      consumePendingHighlight();
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!cmdOpen) return;
+    cmdItemRefs.current[selectedCmdIdx]?.scrollIntoView({ block: "nearest" });
+  }, [cmdOpen, selectedCmdIdx]);
+
   const executeCommand = useCallback(
     (cmd: CommandAction) => {
       setCmdOpen(false);
@@ -482,45 +592,87 @@ export default function KeyboardShortcutsModal() {
       setGoOpen(false);
       setUnrecognizedMsg(null);
 
+      const shortcutHint =
+        cmd.shortcutKeys.length > 0
+          ? cmd.shortcutKeys.map((k) => platformKey(k, isMac)).join(cmd.shortcutKeys[0] === "G" ? " → " : "+")
+          : undefined;
+      const highlightOpts = { label: cmd.label, shortcutHint };
+
       switch (cmd.runType) {
         case "route":
-          if (cmd.route) router.push(cmd.route);
+          if (cmd.route) {
+            const routeHighlightOpts =
+              cmd.route === "/transactions/new" ? { ...highlightOpts, focus: false } : highlightOpts;
+            if (cmd.route === pathname) {
+              if (cmd.targetId) setTimeout(() => highlightShortcutTarget(cmd.targetId!, routeHighlightOpts), 60);
+            } else {
+              if (cmd.targetId) scheduleHighlightTarget(cmd.targetId, routeHighlightOpts);
+              router.push(cmd.route);
+            }
+          }
           break;
         case "new-expense":
           if (pathname === "/transactions/new") {
             window.dispatchEvent(new CustomEvent("mm:set-tx-type", { detail: { type: "expense" } }));
+            setTimeout(() => highlightShortcutTarget("new-expense", { ...highlightOpts, focus: false }), 60);
           } else {
             try { sessionStorage.setItem("mm_new_tx_type", "expense"); } catch {}
+            scheduleHighlightTarget("new-expense", { ...highlightOpts, focus: false });
             router.push("/transactions/new");
           }
           break;
         case "new-income":
           if (pathname === "/transactions/new") {
             window.dispatchEvent(new CustomEvent("mm:set-tx-type", { detail: { type: "income" } }));
+            setTimeout(() => highlightShortcutTarget("new-income", { ...highlightOpts, focus: false }), 60);
           } else {
             try { sessionStorage.setItem("mm_new_tx_type", "income"); } catch {}
+            scheduleHighlightTarget("new-income", { ...highlightOpts, focus: false });
             router.push("/transactions/new");
           }
           break;
+        case "filter-all":
+        case "filter-income":
+        case "filter-expense": {
+          const nextFilter =
+            cmd.runType === "filter-expense" ? "expense" : cmd.runType === "filter-income" ? "income" : "all";
+          const targetId = cmd.targetId || `filter-${nextFilter}`;
+          if (pathname === "/transactions") {
+            window.dispatchEvent(new CustomEvent("mm:set-tx-filter", { detail: { filter: nextFilter } }));
+            setTimeout(() => highlightShortcutTarget(targetId, highlightOpts), 60);
+          } else {
+            try { sessionStorage.setItem("mm_tx_filter", nextFilter); } catch {}
+            scheduleHighlightTarget(targetId, highlightOpts);
+            router.push("/transactions");
+          }
+          break;
+        }
         case "import-csv":
           if (pathname === "/transactions") {
+            highlightShortcutTarget("import-csv", { ...highlightOpts, focus: false });
             window.dispatchEvent(new Event("mm:open-csv-import"));
           } else {
             try { sessionStorage.setItem("mm_open_csv_import", "1"); } catch {}
+            scheduleHighlightTarget("import-csv", { ...highlightOpts, focus: false });
             router.push("/transactions");
           }
           break;
         case "open-ai":
           window.dispatchEvent(new Event("mm:open-ai-assistant"));
+          if (cmd.targetId) setTimeout(() => highlightShortcutTarget(cmd.targetId!, { ...highlightOpts, focus: false }), 60);
           break;
         case "toggle-voice":
+          window.dispatchEvent(new Event("mm:open-ai-assistant"));
           window.dispatchEvent(new Event("mm:toggle-voice-assistant"));
+          if (cmd.targetId) setTimeout(() => highlightShortcutTarget(cmd.targetId!, { ...highlightOpts, focus: false }), 90);
           break;
         case "toggle-sidebar":
           window.dispatchEvent(new Event("mm:toggle-sidebar"));
+          if (cmd.targetId) setTimeout(() => highlightShortcutTarget(cmd.targetId!, highlightOpts), 60);
           break;
         case "toggle-theme":
           window.dispatchEvent(new Event("mm:toggle-theme"));
+          if (cmd.targetId) setTimeout(() => highlightShortcutTarget(cmd.targetId!, highlightOpts), 60);
           break;
         case "go-back":
           if (window.history.length > 1) router.back();
@@ -532,11 +684,12 @@ export default function KeyboardShortcutsModal() {
           setTimeout(() => shortcutSearchRef.current?.focus(), 40);
           break;
         case "logout":
+          if (cmd.targetId) highlightShortcutTarget(cmd.targetId, highlightOpts);
           window.dispatchEvent(new Event("mm:request-logout"));
           break;
       }
     },
-    [pathname, router]
+    [isMac, pathname, router]
   );
 
   useEffect(() => {
@@ -629,6 +782,61 @@ export default function KeyboardShortcutsModal() {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !cmdOpen && !shortcutsOpen) {
         if (isTypingInField(e.target)) return;
         if (["Alt", "Shift", "Control", "Meta"].includes(e.key)) return;
+
+        // Global Alt+Shift shortcuts: Filter Expense/Income/All & Theme Toggle
+        if (e.shiftKey && !e.repeat) {
+          if (e.code === "KeyE") {
+            e.preventDefault();
+            e.stopPropagation();
+            const opts = { label: "Filter: Expense Only", shortcutHint: `${modName}+${isMac ? "⇧" : "Shift"}+E` };
+            if (pathname === "/transactions") {
+              window.dispatchEvent(new CustomEvent("mm:set-tx-filter", { detail: { filter: "expense" } }));
+              setTimeout(() => highlightShortcutTarget("filter-expense", opts), 60);
+            } else {
+              try { sessionStorage.setItem("mm_tx_filter", "expense"); } catch {}
+              scheduleHighlightTarget("filter-expense", opts);
+              router.push("/transactions");
+            }
+            return;
+          }
+          if (e.code === "KeyI") {
+            e.preventDefault();
+            e.stopPropagation();
+            const opts = { label: "Filter: Income Only", shortcutHint: `${modName}+${isMac ? "⇧" : "Shift"}+I` };
+            if (pathname === "/transactions") {
+              window.dispatchEvent(new CustomEvent("mm:set-tx-filter", { detail: { filter: "income" } }));
+              setTimeout(() => highlightShortcutTarget("filter-income", opts), 60);
+            } else {
+              try { sessionStorage.setItem("mm_tx_filter", "income"); } catch {}
+              scheduleHighlightTarget("filter-income", opts);
+              router.push("/transactions");
+            }
+            return;
+          }
+          if (e.code === "KeyA") {
+            e.preventDefault();
+            e.stopPropagation();
+            const opts = { label: "Show All Transactions", shortcutHint: `${modName}+${isMac ? "⇧" : "Shift"}+A` };
+            if (pathname === "/transactions") {
+              window.dispatchEvent(new CustomEvent("mm:set-tx-filter", { detail: { filter: "all" } }));
+              setTimeout(() => highlightShortcutTarget("filter-all", opts), 60);
+            } else {
+              try { sessionStorage.setItem("mm_tx_filter", "all"); } catch {}
+              scheduleHighlightTarget("filter-all", opts);
+              router.push("/transactions");
+            }
+            return;
+          }
+          if (e.code === "KeyT") {
+            e.preventDefault();
+            e.stopPropagation();
+            const opts = { label: "Toggle Dark / Light Theme", shortcutHint: `${modName}+${isMac ? "⇧" : "Shift"}+T` };
+            window.dispatchEvent(new Event("mm:toggle-theme"));
+            setTimeout(() => highlightShortcutTarget("toggle-theme", opts), 60);
+            return;
+          }
+        }
+
         setModifierOpen(true);
         const isWorkspaceDigit = e.code === "Digit0" || /^Digit[1-9]$/.test(e.code) || /^Numpad[0-9]$/.test(e.code);
         const shortcut =
@@ -693,15 +901,27 @@ export default function KeyboardShortcutsModal() {
       setUnrecognizedMsg(null);
     };
 
+    const handleEscapeBlur = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (cmdOpen || shortcutsOpen || goOpen || modifierOpen) return;
+      const activeEl = document.activeElement;
+      if (!activeEl || !(activeEl instanceof HTMLElement)) return;
+      if (!isTypingInField(activeEl)) return;
+      if (activeEl.closest("[role='dialog']")) return;
+      activeEl.blur();
+    };
+
     window.addEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("keydown", handleEscapeBlur);
     window.addEventListener("keyup", handleKeyUp, true);
     window.addEventListener("blur", handleBlur);
     return () => {
       window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("keydown", handleEscapeBlur);
       window.removeEventListener("keyup", handleKeyUp, true);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [cmdOpen, executeGoChord, flashUnrecognized, goOpen, isMac, modifierOpen, refreshRole, shortcutsOpen]);
+  }, [cmdOpen, executeGoChord, flashUnrecognized, goOpen, isMac, modifierOpen, pathname, refreshRole, router, shortcutsOpen]);
 
   const availableCommands = useMemo(() => {
     return COMMAND_ACTIONS.filter((cmd) => {
@@ -753,7 +973,7 @@ export default function KeyboardShortcutsModal() {
     [isPrivileged]
   );
 
-  if (!cmdOpen && !shortcutsOpen && !modifierOpen && !goOpen) return null;
+  if (!cmdOpen && !shortcutsOpen && !modifierOpen && !goOpen && !guideToast) return null;
 
   const modName = isMac ? "Option" : "Alt";
   const primaryLabel = isMac ? "⌘K" : "Ctrl+K";
@@ -1062,6 +1282,9 @@ export default function KeyboardShortcutsModal() {
                   return (
                     <button
                       key={cmd.id}
+                      ref={(el) => {
+                        cmdItemRefs.current[idx] = el;
+                      }}
                       type="button"
                       onMouseEnter={() => setSelectedCmdIdx(idx)}
                       onClick={() => executeCommand(cmd)}
@@ -1103,19 +1326,33 @@ export default function KeyboardShortcutsModal() {
                       {cmd.shortcutKeys.length > 0 && (
                         <div className="flex shrink-0 items-center gap-1">
                           {cmd.shortcutKeys.map((k, kIdx) => (
-                            <kbd
+                            <span
                               key={`${cmd.id}-${k}-${kIdx}`}
-                              className={
-                                "rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold " +
-                                (active
-                                  ? "border-white/25 bg-white/15 text-white"
-                                  : darkMode
-                                  ? "border-slate-700 bg-slate-800 text-slate-300"
-                                  : "border-slate-200 bg-slate-50 text-slate-600")
-                              }
+                              className="flex items-center gap-1"
                             >
-                              {platformKey(k, isMac)}
-                            </kbd>
+                              {kIdx > 0 && (
+                                <span
+                                  className={
+                                    "text-[10px] " +
+                                    (active ? "text-white/75" : darkMode ? "text-slate-500" : "text-slate-400")
+                                  }
+                                >
+                                  {cmd.shortcutKeys[0] === "G" && cmd.shortcutKeys.length === 2 ? "→" : "+"}
+                                </span>
+                              )}
+                              <kbd
+                                className={
+                                  "rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold " +
+                                  (active
+                                    ? "border-white/25 bg-white/15 text-white"
+                                    : darkMode
+                                    ? "border-slate-700 bg-slate-800 text-slate-300"
+                                    : "border-slate-200 bg-slate-50 text-slate-600")
+                                }
+                              >
+                                {platformKey(k, isMac)}
+                              </kbd>
+                            </span>
                           ))}
                         </div>
                       )}
@@ -1280,6 +1517,40 @@ export default function KeyboardShortcutsModal() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {/* 5. Floating Guidance Pill after highlighting a target button */}
+      {guideToast && !cmdOpen && !shortcutsOpen && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={
+            "mm-pop-in fixed bottom-5 left-1/2 z-[65] flex -translate-x-1/2 items-center gap-2.5 rounded-full border px-4 py-2 text-xs shadow-[0_14px_40px_rgba(2,6,23,0.28)] backdrop-blur-xl " +
+            (darkMode
+              ? "border-teal-500/40 bg-slate-900/95 text-slate-100"
+              : "border-[#0F6E61]/30 bg-white/95 text-slate-800")
+          }
+        >
+          <span className="inline-flex h-2 w-2 rounded-full bg-[#14b8a6] animate-pulse" aria-hidden="true" />
+          <span className="font-semibold">
+            Highlighted: <strong className={darkMode ? "text-teal-300" : "text-[#0F6E61]"}>{guideToast.label}</strong>
+          </span>
+          {guideToast.shortcutHint && (
+            <span className={"flex items-center gap-1 text-[11px] " + (darkMode ? "text-slate-400" : "text-slate-500")}>
+              <span>·</span>
+              <span>Shortcut</span>
+              <kbd
+                className={
+                  "rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold " +
+                  (darkMode
+                    ? "border-slate-700 bg-slate-800 text-teal-300"
+                    : "border-slate-200 bg-slate-50 text-[#0F6E61]")
+                }
+              >
+                {guideToast.shortcutHint}
+              </kbd>
+            </span>
+          )}
         </div>
       )}
     </>

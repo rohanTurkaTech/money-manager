@@ -269,6 +269,7 @@ export default function AiExpenseChatbot({
 
       {showTrigger && <button
         type="button"
+        data-shortcut-target="open-ai"
         onClick={() => open ? closeAssistant() : setOpen(true)}
         title={`AI Assistant · ${isMac ? "Option+K" : "Alt+K"} · Voice: ${isMac ? "Option+V" : "Alt+V"}`}
         className="px-4 py-3 rounded-full bg-gradient-to-r from-[#0F6E61] to-[#138574] hover:from-[#0B5D52] hover:to-[#0F6E61] text-white text-xs font-bold shadow-[0_10px_28px_rgba(15,110,97,0.32)] flex items-center gap-2 transition hover:-translate-y-0.5 cursor-pointer"

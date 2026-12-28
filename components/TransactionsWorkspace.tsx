@@ -100,6 +100,7 @@ export function TransactionsWorkspace({
   const router = useRouter();
   const { isSignedIn, user: clerkUser } = useUser();
   const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const hasAutoFocusedAmountRef = useRef(false);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
   const initializedEditIdRef = useRef<string | null>(null);
   const [selectedTxIndex, setSelectedTxIndex] = useState<number>(-1);
@@ -247,6 +248,37 @@ export function TransactionsWorkspace({
     window.addEventListener("mm:set-tx-type", onSetType);
     return () => window.removeEventListener("mm:set-tx-type", onSetType);
   }, [view, editId]);
+
+  // Auto-focus Amount input once the New Transaction form mounts (user presses Esc to exit focus for shortcuts)
+  useEffect(() => {
+    if (view !== "add" || editId || !user || user.role === "guest" || hasAutoFocusedAmountRef.current) return;
+    const timer = setTimeout(() => {
+      if (amountInputRef.current && !hasAutoFocusedAmountRef.current) {
+        amountInputRef.current.focus();
+        hasAutoFocusedAmountRef.current = true;
+      }
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [view, editId, user]);
+
+  useEffect(() => {
+    if (view !== "transactions") return;
+    try {
+      const pendingFilter = sessionStorage.getItem("mm_tx_filter");
+      if (pendingFilter === "all" || pendingFilter === "income" || pendingFilter === "expense") {
+        sessionStorage.removeItem("mm_tx_filter");
+        setFilter(pendingFilter);
+      }
+    } catch {}
+    const onSetFilter = (event: Event) => {
+      const detail = (event as CustomEvent<{ filter?: "all" | "income" | "expense" }>).detail;
+      if (detail?.filter === "all" || detail?.filter === "income" || detail?.filter === "expense") {
+        setFilter(detail.filter);
+      }
+    };
+    window.addEventListener("mm:set-tx-filter", onSetFilter);
+    return () => window.removeEventListener("mm:set-tx-filter", onSetFilter);
+  }, [view]);
 
   const fetchUserProfile = async () => {
     try {
@@ -856,11 +888,11 @@ export function TransactionsWorkspace({
                 <p className="mt-1.5 text-sm text-slate-500">Your workspace finances, clearly in view.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <button type="button" onClick={() => window.dispatchEvent(new Event("mm:open-ai-assistant"))} className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#DCE5E2] bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-[#A9C9C0] hover:bg-[#F3F9F6] hover:text-[#0F6E61]">
+                <button type="button" data-shortcut-target="open-ai" onClick={() => window.dispatchEvent(new Event("mm:open-ai-assistant"))} className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#DCE5E2] bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-[#A9C9C0] hover:bg-[#F3F9F6] hover:text-[#0F6E61]">
                   <span aria-hidden="true" className="text-[#0F6E61]">✦</span> Ask AI
                 </button>
                 {user && canAddOrEdit && (
-                  <Link href="/transactions/new" className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F6E61] px-4 text-sm font-semibold text-white shadow-[0_5px_14px_rgba(15,110,97,.18)] transition hover:bg-[#0B5D52]"><span aria-hidden="true">+</span> New Transaction</Link>
+                  <Link href="/transactions/new" data-shortcut-target="new-transaction" className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0F6E61] px-4 text-sm font-semibold text-white shadow-[0_5px_14px_rgba(15,110,97,.18)] transition hover:bg-[#0B5D52]"><span aria-hidden="true">+</span> New Transaction</Link>
                 )}
               </div>
             </header>
@@ -887,6 +919,7 @@ export function TransactionsWorkspace({
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
+                    data-shortcut-target="import-csv"
                     onClick={() => setCsvImportOpen(true)}
                     className={"inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold shadow-sm transition cursor-pointer " + (darkMode ? "border-slate-700 bg-slate-900 text-teal-300 hover:bg-slate-800" : "border-[#DCE5E2] bg-white text-[#0F6E61] hover:border-[#A9C9C0] hover:bg-[#F3F9F6]")}
                   >
@@ -896,7 +929,7 @@ export function TransactionsWorkspace({
                     </svg>
                     <span>Import CSV</span>
                   </button>
-                  <Link href="/transactions/new" className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#0F6E61] px-4 text-sm font-semibold text-white shadow-[0_5px_14px_rgba(15,110,97,.18)] transition hover:bg-[#0B5D52]">
+                  <Link href="/transactions/new" data-shortcut-target="new-transaction" className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#0F6E61] px-4 text-sm font-semibold text-white shadow-[0_5px_14px_rgba(15,110,97,.18)] transition hover:bg-[#0B5D52]">
                     <span aria-hidden="true">+</span> New Transaction
                   </Link>
                 </div>
@@ -1054,6 +1087,7 @@ export function TransactionsWorkspace({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        data-shortcut-target="import-csv"
                         onClick={() => setCsvImportOpen(true)}
                         title="Import CSV · Option+U"
                         aria-label="Import CSV"
@@ -1095,6 +1129,7 @@ export function TransactionsWorkspace({
                     >
                       <button
                         type="button"
+                        data-shortcut-target="new-expense"
                         onClick={() => setFormData({ ...formData, type: "expense" })}
                         className={
                           "py-2 text-xs font-semibold rounded-lg transition cursor-pointer " +
@@ -1109,6 +1144,7 @@ export function TransactionsWorkspace({
                       </button>
                       <button
                         type="button"
+                        data-shortcut-target="new-income"
                         onClick={() => setFormData({ ...formData, type: "income" })}
                         className={
                           "py-2 text-xs font-semibold rounded-lg transition cursor-pointer " +
@@ -1510,6 +1546,7 @@ export function TransactionsWorkspace({
                     <button
                       key={typeOpt}
                       type="button"
+                      data-shortcut-target={`filter-${typeOpt}`}
                       onClick={() => setFilter(typeOpt)}
                       className={
                         "px-3 py-1 text-xs font-semibold rounded-lg capitalize transition cursor-pointer " +

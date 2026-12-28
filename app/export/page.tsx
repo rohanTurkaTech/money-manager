@@ -107,7 +107,7 @@ export default function ExportPage() {
           <div><p className="text-sm font-bold">{loading ? "Loading transactions…" : `${filtered.length} transaction${filtered.length === 1 ? "" : "s"} selected`}</p><p className="mt-1 text-xs text-stone-500">Includes category, payment method, type and amount.</p></div>
           <div className="flex flex-wrap gap-2">
             {canImport && <button onClick={() => setCsvImportOpen(true)} className="rounded-xl border border-stone-200 bg-white px-4 py-3 text-xs font-bold text-stone-700 transition hover:bg-stone-50">Import CSV <span className="ml-1">↑</span></button>}
-            <button disabled={loading || filtered.length === 0} onClick={download} className="rounded-xl bg-teal-700 px-5 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-45">Download CSV <span className="ml-2">↓</span></button>
+            <button data-shortcut-target="export-download" disabled={loading || filtered.length === 0} onClick={download} className="rounded-xl bg-teal-700 px-5 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-45">Download CSV <span className="ml-2">↓</span></button>
           </div>
         </div>
         {message && <p role="status" className="mt-4 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-3 text-xs font-medium text-teal-900">{message}</p>}

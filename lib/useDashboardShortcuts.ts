@@ -1,4 +1,5 @@
 import { useEffect, RefObject } from "react";
+import { scheduleHighlightTarget } from "./highlightTarget";
 
 interface UseDashboardShortcutsProps {
   view?: "dashboard" | "transactions" | "add";
@@ -152,7 +153,35 @@ export function useDashboardShortcuts({
           target.tagName === "SELECT" ||
           target.isContentEditable);
 
-      if (isTyping || filteredTransactions.length === 0) return;
+      if (isTyping) return;
+
+      if (
+        e.code === "KeyE" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.repeat
+      ) {
+        if (selectedTxIndex >= 0 && filteredTransactions.length > 0) {
+          const activeItem = filteredTransactions[selectedTxIndex];
+          if (activeItem && canAddOrEdit) {
+            e.preventDefault();
+            handleEditClick(activeItem);
+          }
+        } else if (view === "transactions" || view === "add") {
+          e.preventDefault();
+          scheduleHighlightTarget("export-download", {
+            label: "Download CSV",
+            shortcutHint: "E",
+            focus: false,
+          });
+          pushRoute("/export");
+        }
+        return;
+      }
+
+      if (filteredTransactions.length === 0) return;
 
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -169,18 +198,6 @@ export function useDashboardShortcuts({
           filterControls[0].focus();
         } else {
           setSelectedTxIndex((prev) => Math.max(0, prev - 1));
-        }
-      } else if (
-        e.code === "KeyE" &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        selectedTxIndex >= 0
-      ) {
-        const activeItem = filteredTransactions[selectedTxIndex];
-        if (activeItem && canAddOrEdit) {
-          e.preventDefault();
-          handleEditClick(activeItem);
         }
       } else if ((e.key === "Delete" || e.key === "Backspace") && selectedTxIndex >= 0) {
         const activeItem = filteredTransactions[selectedTxIndex];

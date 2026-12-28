@@ -611,6 +611,7 @@ export default function VoiceTransactionButton({
   return (
     <button
         type="button"
+        data-shortcut-target="toggle-voice"
         disabled={disabled}
         onClick={handleToggleAssistant}
         title={active ? "Stop voice conversation" : "Talk to Money Manager AI · Option+V"}
