@@ -103,11 +103,15 @@ export default function AppChrome({ children }: { children: ReactNode }) {
     try {
       const clerkSession = Boolean(isSignedIn) || profile?.authProvider === "clerk" || Boolean((window as Window & { Clerk?: { session?: unknown } }).Clerk?.session);
       sessionStorage.clear();
-      await fetch("/api/auth/logout", { method: "POST" });
+      const logoutReq = fetch("/api/auth/logout", { method: "POST", keepalive: true }).catch(() => {});
+      const tasks: Promise<unknown>[] = [logoutReq];
       if (clerkSession) {
-        await signOut({ redirectUrl: "/login" });
-        return;
+        tasks.push(signOut().catch(() => {}));
       }
+      await Promise.race([
+        Promise.all(tasks),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
     } catch {}
     window.location.replace("/login");
   }, [isSignedIn, profile?.authProvider, signOut]);

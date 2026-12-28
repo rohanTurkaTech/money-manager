@@ -125,6 +125,17 @@ export function TransactionsWorkspace({
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [txFeedbackToast, setTxFeedbackToast] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      const pendingToast = sessionStorage.getItem("mm_tx_toast");
+      if (pendingToast) {
+        sessionStorage.removeItem("mm_tx_toast");
+        setTxFeedbackToast(pendingToast);
+        setTimeout(() => setTxFeedbackToast(null), 3200);
+      }
+    } catch {}
+  }, []);
 
   const [filter, setFilter] = useState<"all" | "income" | "expense">("all");
   const [modeFilter, setModeFilter] = useState<string>("All");
@@ -602,10 +613,16 @@ export function TransactionsWorkspace({
           setTransactions(next);
         }
         resetForm();
+        const toastMsg = wasEditing
+          ? "Transaction updated successfully!"
+          : `Transaction added successfully! (${finalTitle} • ₹${Number(formData.amount).toLocaleString("en-IN")})`;
         if (view === "add" && wasEditing) {
+          try { sessionStorage.setItem("mm_tx_toast", toastMsg); } catch {}
           router.push("/transactions");
           return;
         }
+        setTxFeedbackToast(toastMsg);
+        setTimeout(() => setTxFeedbackToast(null), 3200);
         fetchTransactions();
       } else {
         const data = await res.json();
@@ -1965,6 +1982,17 @@ export function TransactionsWorkspace({
         }}
         darkMode={darkMode}
       />}
+    
+      {txFeedbackToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 rounded-xl bg-teal-700 px-4 py-3 text-xs font-semibold text-white shadow-lg border border-teal-600"
+        >
+          <span>✓</span>
+          <span>{txFeedbackToast}</span>
+        </div>
+      )}
     </div>
   );
 }
