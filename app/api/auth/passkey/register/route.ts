@@ -19,8 +19,9 @@ export async function GET(req: Request) {
   const user = await User.findById(session.userId);
   if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
+  const rawUser = await User.collection.findOne({ _id: user._id });
   const { rpName, rpID } = getWebAuthnConfig(req);
-  const existingPasskeys = Array.isArray(user.passkeys) ? user.passkeys : [];
+  const existingPasskeys = Array.isArray(rawUser?.passkeys) ? rawUser.passkeys : [];
 
   const options = await generateRegistrationOptions({
     rpName,
@@ -145,19 +146,28 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  const session = await getAuthSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const session = await getAuthSession();
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { credentialID } = await req.json();
-  if (!credentialID) {
-    return NextResponse.json({ error: "credentialID required" }, { status: 400 });
+    const body = await req.json().catch(() => ({}));
+    const credentialID = body?.credentialID;
+    if (!credentialID) {
+      return NextResponse.json({ error: "credentialID required" }, { status: 400 });
+    }
+
+    await connectDB();
+    const user = await User.findById(session.userId).select("_id");
+    if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+
+    await User.collection.updateOne(
+      { _id: user._id },
+      { $pull: { passkeys: { credentialID: String(credentialID) } } as any }
+    );
+
+    return NextResponse.json({ message: "Passkey removed successfully." }, { status: 200 });
+  } catch (err: any) {
+    console.error("PASSKEY DELETE ERROR:", err);
+    return NextResponse.json({ error: err?.message || "Failed to remove passkey" }, { status: 500 });
   }
-
-  await connectDB();
-  await User.updateOne(
-    { _id: session.userId },
-    { $pull: { passkeys: { credentialID } } }
-  );
-
-  return NextResponse.json({ message: "Passkey removed." });
 }

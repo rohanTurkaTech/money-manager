@@ -85,17 +85,25 @@ export default function ProfilePage() {
   };
 
   const handleRemovePasskey = async (credentialID: string) => {
+    setPkMessage(null);
     try {
       const res = await fetch("/api/auth/passkey/register", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ credentialID }),
       });
+      const text = await res.text();
+      let data: any = {};
+      try { data = text ? JSON.parse(text) : {}; } catch {}
       if (res.ok) {
         setPasskeys((prev) => prev.filter((p) => p.credentialID !== credentialID));
-        setPkMessage({ tone: "ok", text: "Passkey removed." });
+        setPkMessage({ tone: "ok", text: data.message || "Passkey removed." });
+      } else {
+        setPkMessage({ tone: "err", text: data.error || "Could not remove passkey." });
       }
-    } catch {}
+    } catch {
+      setPkMessage({ tone: "err", text: "Network error while removing passkey." });
+    }
   };
 
   const initials = profile?.name?.split(/\s+/).map((part) => part[0]).slice(0, 2).join("").toUpperCase() || "MM";
