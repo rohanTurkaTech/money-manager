@@ -81,6 +81,7 @@ function LoginFormContent() {
         return;
       }
 
+      try { sessionStorage.removeItem("mm_cached_user"); } catch {}
       sessionStorage.setItem("mm_tab_active", "1");
       window.location.href = "/";
     } catch (err: any) {

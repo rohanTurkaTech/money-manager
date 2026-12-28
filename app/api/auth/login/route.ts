@@ -155,6 +155,14 @@ export async function POST(req: Request) {
       maxAge: 60 * 60 * 24 * 7,
     });
 
+    const resolvedWsId = (user.activeWorkspaceId || user.workspaceId || user._id).toString();
+    response.cookies.set("active_workspace_id", resolvedWsId, {
+      path: "/",
+      httpOnly: false,
+      sameSite: "lax",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+
     return response;
   } catch (error) {
     console.error("LOGIN ERROR:", error);
