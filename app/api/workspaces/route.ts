@@ -47,9 +47,12 @@ export async function GET() {
       })
     );
 
+    const ownsAnyWorkspace = workspacesDocs.some(
+      (ws: any) => ws.ownerId && ws.ownerId.toString() === user._id.toString()
+    );
     const hasAnyAdminRole =
       Boolean(user.isSuperAdmin) ||
-      user.workspaces.some((m: any) => m.role === "admin");
+      (ownsAnyWorkspace && user.workspaces.some((m: any) => m.role === "admin"));
 
     return NextResponse.json({
       workspaces,
@@ -75,12 +78,16 @@ export async function POST(req: Request) {
 
     await ensureUserWorkspaces(user);
 
+    const ownsWorkspace = await Workspace.exists({ ownerId: user._id });
     const hasAnyAdminRole =
       Boolean(user.isSuperAdmin) ||
-      user.workspaces.some((m: any) => m.role === "admin");
+      (Boolean(ownsWorkspace) && user.workspaces.some((m: any) => m.role === "admin"));
 
     if (!hasAnyAdminRole) {
-      return NextResponse.json({ error: "Only Admins can create workspaces." }, { status: 403 });
+      return NextResponse.json(
+        { error: "Invited users are restricted to their assigned workspaces." },
+        { status: 403 }
+      );
     }
 
     const { name } = await req.json();

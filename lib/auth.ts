@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { connectDB } from "@/lib/mongodb";
 import User, { UserRole } from "@/models/User";
+import WorkspaceInvite from "@/models/WorkspaceInvite";
 import { findClerkUserByEmail, isClerkConfigured, updateClerkUserRole } from "@/lib/clerk-sync";
 import { resolveActiveWorkspaceContext } from "@/lib/workspace-helper";
 
@@ -76,20 +77,41 @@ export async function getAuthSession(): Promise<AuthSession | null> {
           }
           if (needsSave) await User.updateOne({ _id: dbUser._id }, { $set: { clerkId: dbUser.clerkId, isVerified: true } });
         } else if (primaryEmail) {
+          const pendingInvite = await WorkspaceInvite.findOne({
+            email: primaryEmail,
+            status: "pending",
+          }).sort({ createdAt: -1 });
+
           const displayName =
             [clerkProfile.firstName, clerkProfile.lastName].filter(Boolean).join(" ").trim() ||
             clerkProfile.username ||
             primaryEmail.split("@")[0];
 
-          dbUser = await User.create({
-            clerkId: clerkUserId,
-            name: displayName,
-            email: primaryEmail,
-            password: "",
-            role: metaRole && ["admin", "manager", "employee", "guest"].includes(metaRole) ? metaRole : "admin",
-            workspaceId: metaWorkspace || undefined,
-            isVerified: true,
-          });
+          if (pendingInvite) {
+            dbUser = await User.create({
+              clerkId: clerkUserId,
+              name: pendingInvite.name || displayName,
+              email: primaryEmail,
+              password: "",
+              role: pendingInvite.role,
+              workspaceId: pendingInvite.workspaceId,
+              activeWorkspaceId: pendingInvite.workspaceId,
+              workspaces: [{ workspaceId: pendingInvite.workspaceId, role: pendingInvite.role, joinedAt: new Date() }],
+              isVerified: true,
+            });
+            pendingInvite.status = "accepted";
+            await pendingInvite.save();
+          } else {
+            dbUser = await User.create({
+              clerkId: clerkUserId,
+              name: displayName,
+              email: primaryEmail,
+              password: "",
+              role: metaRole && ["admin", "manager", "employee", "guest"].includes(metaRole) ? metaRole : "admin",
+              workspaceId: metaWorkspace || undefined,
+              isVerified: true,
+            });
+          }
         }
 
         if (dbUser) {
