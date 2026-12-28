@@ -106,9 +106,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Passkey verification failed." }, { status: 401 });
     }
 
-    storedPk.counter = verification.authenticationInfo.newCounter;
-    user.isVerified = true;
-    await user.save();
+    await User.updateOne(
+      { _id: user._id, "passkeys.credentialID": storedPk.credentialID },
+      {
+        $set: {
+          "passkeys.$.counter": verification.authenticationInfo.newCounter,
+          isVerified: true,
+        },
+      },
+      { strict: false }
+    );
 
     const resolvedWsId = (user.activeWorkspaceId || user.workspaceId || user._id).toString();
 

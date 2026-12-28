@@ -104,16 +104,21 @@ export async function POST(req: Request) {
     const user = await User.findById(session.userId);
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
-    if (!Array.isArray(user.passkeys)) user.passkeys = [];
-    user.passkeys.push({
+    const newPasskey = {
       credentialID: regCred.id,
       publicKey: publicKeyBase64,
       counter: regCred.counter,
       deviceName: (typeof deviceName === "string" && deviceName.trim()) || "MacBook Touch ID",
       transports: credential?.response?.transports || [],
       createdAt: new Date(),
-    });
-    await user.save();
+    };
+    await User.updateOne(
+      { _id: user._id },
+      { $push: { passkeys: newPasskey } },
+      { strict: false }
+    );
+    const refreshedUser = await User.findById(user._id).lean();
+    const updatedPasskeys = Array.isArray((refreshedUser as any)?.passkeys) ? (refreshedUser as any).passkeys : [newPasskey];
 
     await AuditLog.create({
       workspaceId: session.workspaceId,
@@ -125,7 +130,7 @@ export async function POST(req: Request) {
 
     const res = NextResponse.json({
       message: "Passkey registered successfully!",
-      passkeys: user.passkeys.map((pk: any) => ({
+      passkeys: updatedPasskeys.map((pk: any) => ({
         credentialID: pk.credentialID,
         deviceName: pk.deviceName,
         createdAt: pk.createdAt,

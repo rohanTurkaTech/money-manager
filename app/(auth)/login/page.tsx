@@ -50,7 +50,7 @@ function LoginFormContent() {
       try { sessionStorage.removeItem("mm_cached_user"); } catch {}
       sessionStorage.setItem("mm_tab_active", "1");
       window.location.href = "/";
-    } catch (err) {
+    } catch (err: any) {
       if (err && err.name !== "NotAllowedError") {
         setServerError(err.message || "Passkey authentication failed.");
       }

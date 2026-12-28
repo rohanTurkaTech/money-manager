@@ -91,4 +91,7 @@ const UserSchema = new Schema<IUser>(
   { timestamps: true }
 );
 
+if (mongoose.models.User && !mongoose.models.User.schema.path("passkeys")) {
+  delete mongoose.models.User;
+}
 export default mongoose.models.User || mongoose.model<IUser>("User", UserSchema);
