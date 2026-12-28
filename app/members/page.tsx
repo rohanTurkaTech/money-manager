@@ -482,7 +482,30 @@ export default function MembersPage() {
             <div><h2 className="text-base font-bold text-stone-800">Workspace members</h2><p className="mt-1 text-xs text-stone-500">{visibleMembers.length} of {members.length} members shown</p></div>
             <div className="flex w-full flex-wrap gap-2 sm:w-auto">
               <input value={memberQuery} onChange={(event) => setMemberQuery(event.target.value)} placeholder="Search name or email" className="min-w-0 flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-xs outline-none focus:border-teal-500 sm:w-56 sm:flex-none" />
-              <select value={memberRoleFilter} onChange={(event) => setMemberRoleFilter(event.target.value as "all" | Role)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-xs font-semibold text-stone-600 outline-none focus:border-teal-500"><option value="all">All roles</option>{(["admin", "manager", "employee", "guest"] as Role[]).map((item) => <option key={item} value={item}>{item[0].toUpperCase() + item.slice(1)}</option>)}</select>
+              <div className="relative">
+                <select
+                  value={memberRoleFilter}
+                  onChange={(event) => setMemberRoleFilter(event.target.value as "all" | Role)}
+                  className="appearance-none rounded-xl border border-stone-200 bg-white py-2.5 pl-3 pr-8 text-xs font-semibold text-stone-600 outline-none focus:border-teal-500"
+                >
+                  <option value="all">All roles</option>
+                  {(["admin", "manager", "employee", "guest"] as Role[]).map((item) => (
+                    <option key={item} value={item}>
+                      {item[0].toUpperCase() + item.slice(1)}
+                    </option>
+                  ))}
+                </select>
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-600"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+                </svg>
+              </div>
             </div>
           </div>
 
