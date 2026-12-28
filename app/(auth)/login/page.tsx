@@ -31,8 +31,13 @@ function LoginFormContent() {
     try {
       const query = formData.email.trim() ? `?email=${encodeURIComponent(formData.email.trim())}` : "";
       const optRes = await fetch(`/api/auth/passkey/login${query}`, { cache: "no-store" });
-      const optData = await optRes.json();
-      if (!optRes.ok) {
+      const optText = await optRes.text();
+      let optData: any = {};
+      try { optData = optText ? JSON.parse(optText) : {}; } catch {
+        setServerError("Server returned an invalid response. Please refresh and try again.");
+        return;
+      }
+      if (!optRes.ok || !optData.options) {
         setServerError(optData.error || "Could not start passkey sign-in.");
         return;
       }
@@ -42,7 +47,12 @@ function LoginFormContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ credential }),
       });
-      const verifyData = await verifyRes.json();
+      const verifyText = await verifyRes.text();
+      let verifyData: any = {};
+      try { verifyData = verifyText ? JSON.parse(verifyText) : {}; } catch {
+        setServerError("Server returned an invalid response during verification.");
+        return;
+      }
       if (!verifyRes.ok) {
         setServerError(verifyData.error || "Passkey sign-in failed.");
         return;
