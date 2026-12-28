@@ -8,6 +8,15 @@ export interface IUserWorkspaceMembership {
   joinedAt: Date;
 }
 
+export interface IUserPasskey {
+  credentialID: string;
+  publicKey: string;
+  counter: number;
+  deviceName: string;
+  transports?: string[];
+  createdAt: Date;
+}
+
 export interface IUser extends Document {
   clerkId?: string;
   name: string;
@@ -26,6 +35,7 @@ export interface IUser extends Document {
   registrationVisitorId?: string;
   lastLoginVisitorId?: string;
   knownVisitorIds?: string[];
+  passkeys?: IUserPasskey[];
 }
 
 const UserWorkspaceMembershipSchema = new Schema<IUserWorkspaceMembership>(
@@ -64,6 +74,19 @@ const UserSchema = new Schema<IUser>(
     registrationVisitorId: { type: String, default: "" },
     lastLoginVisitorId: { type: String, default: "" },
     knownVisitorIds: { type: [String], default: [] },
+    passkeys: {
+      type: [
+        {
+          credentialID: { type: String, required: true },
+          publicKey: { type: String, required: true },
+          counter: { type: Number, default: 0 },
+          deviceName: { type: String, default: "MacBook Touch ID" },
+          transports: { type: [String], default: [] },
+          createdAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
   },
   { timestamps: true }
 );

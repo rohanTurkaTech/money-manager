@@ -1,6 +1,7 @@
 "use client";
 
 import ClerkGoogleButton from "@/components/ClerkGoogleButton";
+import { startAuthentication } from "@simplewebauthn/browser";
 // import { useAuth } from "@clerk/nextjs";
 import { Suspense, useState, useRef, useEffect } from "react";
 import Link from "next/link";
@@ -22,6 +23,41 @@ function LoginFormContent() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
+
+  const handlePasskeyLogin = async () => {
+    setServerError("");
+    setPasskeyLoading(true);
+    try {
+      const query = formData.email.trim() ? `?email=${encodeURIComponent(formData.email.trim())}` : "";
+      const optRes = await fetch(`/api/auth/passkey/login${query}`, { cache: "no-store" });
+      const optData = await optRes.json();
+      if (!optRes.ok) {
+        setServerError(optData.error || "Could not start passkey sign-in.");
+        return;
+      }
+      const credential = await startAuthentication({ optionsJSON: optData.options });
+      const verifyRes = await fetch("/api/auth/passkey/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential }),
+      });
+      const verifyData = await verifyRes.json();
+      if (!verifyRes.ok) {
+        setServerError(verifyData.error || "Passkey sign-in failed.");
+        return;
+      }
+      try { sessionStorage.removeItem("mm_cached_user"); } catch {}
+      sessionStorage.setItem("mm_tab_active", "1");
+      window.location.href = "/";
+    } catch (err) {
+      if (err && err.name !== "NotAllowedError") {
+        setServerError(err.message || "Passkey authentication failed.");
+      }
+    } finally {
+      setPasskeyLoading(false);
+    }
+  };
 
   const emailError = !formData.email
     ? "Email is required"
@@ -208,6 +244,15 @@ function LoginFormContent() {
           {loading ? "Signing in..." : "Sign In"}
         </button>
       </form>
+      <button
+        type="button"
+        disabled={passkeyLoading || loading}
+        onClick={handlePasskeyLogin}
+        className="mt-3 w-full py-2.5 px-4 bg-stone-900 hover:bg-stone-800 text-white text-xs font-semibold rounded-xl shadow-sm transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+      >
+        <span>🔐</span>
+        <span>{passkeyLoading ? "Verifying Touch ID / Passkey..." : "Sign in with Passkey (Touch ID)"}</span>
+      </button>
       <ClerkGoogleButton label="Continue with Google" />
     </div>
   );
