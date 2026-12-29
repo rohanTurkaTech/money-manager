@@ -133,9 +133,18 @@ export async function getAuthSession(): Promise<AuthSession | null> {
       }
     }
 
-    // Email/password JWT session
+    // Email/password JWT session (cookie or mobile Bearer header)
     const cookieStore = await cookies();
-    const token = cookieStore.get("token")?.value;
+    let token = cookieStore.get("token")?.value;
+    if (!token) {
+      try {
+        const hdrs = await headers();
+        const authHeader = hdrs.get("authorization") || hdrs.get("Authorization") || "";
+        if (authHeader.startsWith("Bearer ")) {
+          token = authHeader.slice(7).trim();
+        }
+      } catch {}
+    }
     if (token) {
       const decoded = jwt.verify(token, process.env.JWT_SECRET!) as { userId: string };
       await connectDB();

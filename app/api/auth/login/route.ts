@@ -146,7 +146,21 @@ export async function POST(req: Request) {
       { expiresIn: "7d" }
     );
 
-    const response = NextResponse.json({ message: "Login successful" }, { status: 200 });
+    const resolvedWsId = (user.activeWorkspaceId || user.workspaceId || user._id).toString();
+    const response = NextResponse.json(
+      {
+        message: "Login successful",
+        token,
+        workspaceId: resolvedWsId,
+        user: {
+          id: user._id.toString(),
+          name: user.name,
+          email: user.email,
+          role: user.role || "admin",
+        },
+      },
+      { status: 200 }
+    );
     response.cookies.set("token", token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
@@ -155,7 +169,6 @@ export async function POST(req: Request) {
       maxAge: 60 * 60 * 24 * 7,
     });
 
-    const resolvedWsId = (user.activeWorkspaceId || user.workspaceId || user._id).toString();
     response.cookies.set("active_workspace_id", resolvedWsId, {
       path: "/",
       httpOnly: false,
