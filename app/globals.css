@@ -811,3 +811,19 @@ html[data-theme="dark"] .cl-headerSubtitle,
 html[data-theme="dark"] .cl-footerAction a {
   color: var(--mm-text-muted);
 }
+
+@keyframes mmReminderBorderGlow {
+  0%, 100% {
+    border-color: rgba(225, 29, 72, 0.85);
+    box-shadow: 0 0 0 1px rgba(225, 29, 72, 0.35), 0 0 14px rgba(244, 63, 94, 0.35);
+  }
+  50% {
+    border-color: rgba(245, 158, 11, 0.95);
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.45), 0 0 18px rgba(245, 158, 11, 0.45);
+  }
+}
+
+.mm-reminder-due-glow {
+  border: 1.5px solid rgba(225, 29, 72, 0.85) !important;
+  animation: mmReminderBorderGlow 1.8s ease-in-out infinite;
+}

@@ -11,7 +11,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import type { VoiceExtractedData } from "@/components/VoiceTransactionButton";
 
 type Profile = { name: string; email: string; role?: string; authProvider?: string; isSuperAdmin?: boolean };
-type IconName = "dashboard" | "search" | "team" | "transactions" | "analytics" | "history" | "fingerprint" | "export" | "settings" | "profile" | "theme" | "more";
+type IconName = "dashboard" | "search" | "team" | "transactions" | "analytics" | "reminders" | "history" | "fingerprint" | "export" | "settings" | "profile" | "theme" | "more";
 
 type RouteItem = { label: string; href: string; icon: IconName; shortcut?: string; privileged?: boolean };
 
@@ -20,6 +20,7 @@ const routeGroups: { label: string; items: RouteItem[] }[] = [
     { label: "Dashboard", href: "/", icon: "dashboard", shortcut: "Alt+D" },
     { label: "Transactions", href: "/transactions", icon: "transactions", shortcut: "Alt+T" },
     { label: "Analytics", href: "/analytics", icon: "analytics" },
+    { label: "Reminders & Dues", href: "/reminders", icon: "reminders", shortcut: "Alt+R" },
   ] },
   { label: "Collaboration", items: [
     { label: "Members & roles", href: "/members", icon: "team", shortcut: "Alt+M", privileged: true },
@@ -39,6 +40,7 @@ function SidebarIcon({ name, size = 19 }: { name: IconName; size?: number }) {
     case "team": drawing = <><circle cx="9" cy="8" r="3.3" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5a3.2 3.2 0 0 1 0 6.2M17 14a5.2 5.2 0 0 1 4.5 5.2" /></>; break;
     case "transactions": drawing = <><path d="M6 3.5h9l4 4V20H6z" /><path d="M14.5 3.5v4h4M9 12h7M9 16h7" /></>; break;
     case "analytics": drawing = <><path d="M4 20V11M10 20V5M16 20v-8M22 20H2" /></>; break;
+    case "reminders": drawing = <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></>; break;
     case "history": drawing = <><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" /><path d="M3 3v5h5M12 7v5l3.5 2" /></>; break;
     case "fingerprint": drawing = <><path d="M12 3a7 7 0 0 0-7 7v2M8 21c2-2 2-5 2-8M16 21c-1.5-2.2-1.5-6-1.5-9a2.5 2.5 0 0 0-5 0M19 18c-.5-1.5-.5-4-.5-7a6.5 6.5 0 0 0-13 0v1" /></>; break;
     case "export": drawing = <><path d="M12 3v12M7 10l5 5 5-5M4 17v4h16v-4" /></>; break;
@@ -68,6 +70,7 @@ export default function AppChrome({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [dueRemindersCount, setDueRemindersCount] = useState(0);
   const footerMenuRef = useRef<HTMLDivElement | null>(null);
 
   const isAuthPage = /^\/(login|register|sign-in|sign-up|verify-email|verify-otp|forgot-password|reset-password|sso-callback)(\/|$)/.test(pathname);
@@ -86,6 +89,30 @@ export default function AppChrome({ children }: { children: ReactNode }) {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const fetchDueCount = () => {
+      const wsId = typeof window !== "undefined" ? localStorage.getItem("mm_active_workspace") : null;
+      const query = wsId ? `?workspaceId=${encodeURIComponent(wsId)}` : "";
+      fetch(`/api/reminders${query}`, { cache: "no-store", credentials: "include" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.summary && typeof d.summary.dueCount === "number") {
+            setDueRemindersCount(d.summary.dueCount);
+          }
+        })
+        .catch(() => {});
+    };
+    fetchDueCount();
+    window.addEventListener("mm:reminders-updated", fetchDueCount);
+    window.addEventListener("mm:transactions-refresh", fetchDueCount);
+    window.addEventListener("mm:workspace-changed", fetchDueCount);
+    return () => {
+      window.removeEventListener("mm:reminders-updated", fetchDueCount);
+      window.removeEventListener("mm:transactions-refresh", fetchDueCount);
+      window.removeEventListener("mm:workspace-changed", fetchDueCount);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     const syncTheme = (event: Event) => {
@@ -207,8 +234,15 @@ export default function AppChrome({ children }: { children: ReactNode }) {
 
   const routeLink = (item: RouteItem, compact = false) => {
     const active = item.href === "/" ? pathname === "/" : pathname === item.href;
-    return <Link key={item.href} href={item.href} data-nav-href={item.href} data-shortcut-target={routeTargetId(item.href)} title={compact ? item.label : undefined} aria-current={active ? "page" : undefined} className={`workspace-nav-link ${active ? "workspace-nav-link-active" : ""} ${compact ? "workspace-nav-link-collapsed" : ""}`} onClick={() => setMobileOpen(false)}>
-      <span className="workspace-nav-icon"><SidebarIcon name={item.icon} /></span>{!collapsed && <span>{item.label}</span>}
+    const isReminderDueAlert = item.href === "/reminders" && dueRemindersCount > 0;
+    return <Link key={item.href} href={item.href} data-nav-href={item.href} data-shortcut-target={routeTargetId(item.href)} title={compact ? item.label : undefined} aria-current={active ? "page" : undefined} className={`workspace-nav-link ${active ? "workspace-nav-link-active" : ""} ${compact ? "workspace-nav-link-collapsed" : ""} ${isReminderDueAlert ? "mm-reminder-due-glow" : ""}`} onClick={() => setMobileOpen(false)}>
+      <span className="workspace-nav-icon"><SidebarIcon name={item.icon} /></span>
+      {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+      {!collapsed && isReminderDueAlert && (
+        <span className="ml-auto rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+          {dueRemindersCount}
+        </span>
+      )}
     </Link>;
   };
 

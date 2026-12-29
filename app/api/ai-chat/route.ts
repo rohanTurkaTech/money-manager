@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { TransactionModel } from "@/models/Transaction";
+import ReminderItem from "@/models/ReminderItem";
 import AuditLog from "@/models/AuditLog";
 import { getAuthSession } from "@/lib/auth";
 import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
@@ -20,7 +21,7 @@ interface ParsedTxItem {
 }
 
 interface ParsedAiResponse {
-  intent: "create_transaction" | "update_transaction" | "delete_transaction" | "navigate" | "chat";
+  intent: "create_transaction" | "update_transaction" | "delete_transaction" | "create_reminder" | "navigate" | "chat";
   reply: string;
   navigateTo: string;
   deleteIds: string[];
@@ -127,6 +128,23 @@ export async function POST(req: Request) {
       guest: "Guest access: READ-ONLY. Can view balance, transactions, and analytics, but CANNOT add, edit, or delete anything.",
     };
 
+    const pendingReminders = await ReminderItem.find({
+      workspaceId: session.workspaceId,
+      status: "pending",
+    })
+      .sort({ dueDate: 1 })
+      .limit(20)
+      .lean();
+    const remindersSummary =
+      pendingReminders.length > 0
+        ? pendingReminders
+            .map(
+              (r: any, idx: number) =>
+                `${idx + 1}. [${String(r.type).toUpperCase()}] "${r.title}"${r.partyName ? " (" + r.partyName + ")" : ""} | ₹${r.amount || 0} | due=${r.dueDate}`
+            )
+            .join("\n")
+        : "None";
+
     const systemPrompt = `You are "MM" (Money Manager AI), a warm, witty, and intelligent personal assistant built into the Money Manager app.
 You fluently understand English, Hindi, and Hinglish. ${spokenHinglish ? "This is a spoken Hinglish conversation: always reply in natural Roman Hinglish (Hindi words written with English letters), never in Devanagari." : "When the user speaks Hindi or Hinglish, write your reply in natural Roman Hinglish (Hindi words written with English letters), never in Devanagari. For example: Theek hai, main entry add kar dungi. If the user writes in English, reply in English."} Keep finance terms and transaction details clear.
 
@@ -162,7 +180,9 @@ INSTRUCTIONS:
    - "create_transaction": Combine multi-turn context! Only set intent="create_transaction" when you have (a) amount > 0, (b) clear title/purpose, and (c) resolved YYYY-MM-DD date (hasExplicitDate=true). If any of the 3 is missing, set intent="chat", transactions=[], and ask for the missing detail(s) instead of pretending you saved it.
    - "update_transaction": For corrections to recent entries, set updateId to the target id and put updated fields in transactions[0].
    - "delete_transaction": Put matching entry ids in deleteIds.
-   - "navigate": If user asks to open a page ("open members", "show analytics", "open audit logs", "go to dashboard"), set intent="navigate" and set navigateTo to one of: "/", "/members", "/analytics", "/audit-logs" (only if allowed by their role!).
+   - "create_reminder": When user mentions money to receive in the future ("Rahul se 5000 aane hain 5 Jan ko"), money to pay later ("Rent 15000 dena hai 1st ko"), or sets a reminder ("remind me to pay tax on 10 Jan"), set intent="create_reminder" and fill reminder={ type: "receive"|"pay"|"reminder", title, partyName, amount, dueDate: "YYYY-MM-DD" }.
+   - "navigate": If user asks to open a page ("open members", "show analytics", "open reminders", "open audit logs", "go to dashboard"), set intent="navigate" and set navigateTo to one of: "/", "/reminders", "/members", "/analytics", "/audit-logs" (only if allowed by their role!).
+   - Pending Workspace Reminders & Dues (Use for Q&A about money to receive, money to pay, or upcoming reminders):\n${remindersSummary}
    - "chat": For balance/spending Q&A or general conversation.`;
 
     const chatHistory = Array.isArray(body?.history)
@@ -199,12 +219,24 @@ INSTRUCTIONS:
               properties: {
                 intent: {
                   type: "string",
-                  enum: ["create_transaction", "update_transaction", "delete_transaction", "navigate", "chat"],
+                  enum: ["create_transaction", "update_transaction", "delete_transaction", "create_reminder", "navigate", "chat"],
                 },
                 reply: { type: "string" },
                 navigateTo: { type: "string" },
                 deleteIds: { type: "array", items: { type: "string" } },
                 updateId: { type: "string" },
+                reminder: {
+                  type: "object",
+                  properties: {
+                    type: { type: "string", enum: ["receive", "pay", "reminder"] },
+                    title: { type: "string" },
+                    partyName: { type: "string" },
+                    amount: { type: "number" },
+                    dueDate: { type: "string" },
+                  },
+                  required: ["type", "title", "partyName", "amount", "dueDate"],
+                  additionalProperties: false,
+                },
                 transactions: {
                   type: "array",
                   items: {
@@ -233,7 +265,7 @@ INSTRUCTIONS:
                   },
                 },
               },
-              required: ["intent", "reply", "navigateTo", "deleteIds", "updateId", "transactions"],
+              required: ["intent", "reply", "navigateTo", "deleteIds", "updateId", "reminder", "transactions"],
               additionalProperties: false,
             },
           },
@@ -527,6 +559,39 @@ INSTRUCTIONS:
       return NextResponse.json(
         {
           reply: `✅ Added to Money Manager:\n${createdLines.join("\n")}${budgetAlertSuffix}`,
+          created: true,
+        },
+        { status: 200 }
+      );
+    }
+
+    if (parsed.intent === "create_reminder" && (parsed as any).reminder?.title) {
+      if (session.role === "guest") {
+        return NextResponse.json({ reply: "Guest role is read-only and cannot add reminders.", created: false }, { status: 200 });
+      }
+      const rem = (parsed as any).reminder;
+      const rType = ["receive", "pay", "reminder"].includes(rem.type) ? rem.type : "reminder";
+      const rDate = /^\d{4}-\d{2}-\d{2}$/.test(String(rem.dueDate || "")) ? String(rem.dueDate) : getIstDateString(0);
+      await ReminderItem.create({
+        workspaceId: session.workspaceId,
+        type: rType,
+        title: String(rem.title).trim(),
+        partyName: String(rem.partyName || "").trim(),
+        amount: Math.max(0, Number(rem.amount) || 0),
+        category: rType === "receive" ? "Client Payments" : "Bills & Utilities",
+        paymentMode: "UPI",
+        dueDate: rDate,
+        repeat: "none",
+        status: "pending",
+        createdByName: session.name,
+      });
+
+      const label = rType === "receive" ? "To Receive" : rType === "pay" ? "To Pay" : "Reminder";
+      const amtText = Number(rem.amount) > 0 ? ` • ₹${Number(rem.amount).toLocaleString("en-IN")}` : "";
+      const partyText = rem.partyName ? ` (${rem.partyName})` : "";
+      return NextResponse.json(
+        {
+          reply: `✅ Saved to Reminders & Dues [${label}]: ${rem.title}${partyText}${amtText} — Due on ${rDate}.`,
           created: true,
         },
         { status: 200 }
