@@ -21,7 +21,7 @@ function getIstDateInfo(offsetDays = 0): { iso: string; weekday: string } {
 
 async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise<string> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8_000);
+  const timeout = setTimeout(() => controller.abort(), 3_000);
   try {
     const host = ["api", "openai", "com"].join(".");
     const res = await fetch(`https://${host}/v1/audio/speech`, {
@@ -86,11 +86,6 @@ export async function POST(req: Request) {
 
     let transcript = "";
     if (audioBase64Input && audioBase64Input.length >= 200) {
-      if (!audioBase64Input || audioBase64Input.length < 200) {
-      const msg = "Main aapki baat nahi samajh pa rahi hoon, kripya dobara aur spasht bataiye.";
-      const audioBase64 = await generateOpenAiSpeechBase64(apiKey, msg);
-      return NextResponse.json({ error: msg, audioBase64 }, { status: 400 });
-    }
 
     const pureBase64 = audioBase64Input.includes(",")
       ? audioBase64Input.split(",")[1]
@@ -462,7 +457,7 @@ DECISION RULES:
         console.error("VOICE ENTRY BUDGET WARNING ERROR:", warningError);
       }
     }
-    const audioBase64 = await generateOpenAiSpeechBase64(apiKey, result.spokenReply);
+    const audioBase64 = "";
     return NextResponse.json(
       { transcript, extracted: result, dbChanged, audioBase64 },
       { status: 200 }
