@@ -6,6 +6,7 @@ import { getAuthSession } from "@/lib/auth";
 import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
 import { retrieveRelevantContext } from "@/lib/rag";
 import { resolveWorkspaceOpenAiKey } from "@/lib/openai-key";
+import { getCategoryBudgetWarningText } from "@/lib/budget-alert";
 import Budget from "@/models/Budget";
 
 interface ParsedTxItem {
@@ -514,9 +515,20 @@ INSTRUCTIONS:
         );
       }
 
+      let budgetAlertSuffix = "";
+      for (const item of parsed.transactions) {
+        if (item.type === "expense") {
+          const warn = await getCategoryBudgetWarningText(session.workspaceId, item.category, item.date);
+          if (warn) {
+            budgetAlertSuffix = warn;
+            break;
+          }
+        }
+      }
+
       return NextResponse.json(
         {
-          reply: `✅ Added to Money Manager:\n${createdLines.join("\n")}`,
+          reply: `✅ Added to Money Manager:\n${createdLines.join("\n")}${budgetAlertSuffix}`,
           created: true,
         },
         { status: 200 }

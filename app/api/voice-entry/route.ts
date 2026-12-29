@@ -6,6 +6,7 @@ import { getAuthSession } from "@/lib/auth";
 import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
 import { retrieveRelevantContext } from "@/lib/rag";
 import { resolveWorkspaceOpenAiKey } from "@/lib/openai-key";
+import { getCategoryBudgetWarningText } from "@/lib/budget-alert";
 
 function getIstDateInfo(offsetDays = 0): { iso: string; weekday: string } {
   const now = new Date();
@@ -434,6 +435,12 @@ DECISION RULES:
       }
     }
 
+    if (dbChanged && result.type === "expense" && result.category) {
+      const warn = await getCategoryBudgetWarningText(session.workspaceId, result.category, result.date);
+      if (warn) {
+        result.spokenReply = `${result.spokenReply}${warn}`;
+      }
+    }
     const audioBase64 = await generateOpenAiSpeechBase64(apiKey, result.spokenReply);
     return NextResponse.json(
       { transcript, extracted: result, dbChanged, audioBase64 },
