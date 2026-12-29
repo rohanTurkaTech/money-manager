@@ -76,7 +76,11 @@ export default function RemindersPage() {
   useEffect(() => {
     loadReminders();
     window.addEventListener("mm:workspace-changed", loadReminders);
-    return () => window.removeEventListener("mm:workspace-changed", loadReminders);
+    window.addEventListener("mm:reminders-updated", loadReminders);
+    return () => {
+      window.removeEventListener("mm:workspace-changed", loadReminders);
+      window.removeEventListener("mm:reminders-updated", loadReminders);
+    };
   }, [loadReminders]);
 
   const resetForm = () => {

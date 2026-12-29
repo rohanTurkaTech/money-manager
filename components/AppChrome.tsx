@@ -352,6 +352,12 @@ export default function AppChrome({ children }: { children: ReactNode }) {
         showTrigger={pathname !== "/"}
         onTransactionAdded={() => window.dispatchEvent(new Event("mm:transactions-refresh"))}
         onVoiceExtracted={(transcript, data: VoiceExtractedData) => {
+          const act = String((data as { action?: string })?.action || "");
+          if (act === "add_reminder") {
+            if (pathname !== "/reminders") router.push("/reminders");
+            window.dispatchEvent(new CustomEvent("mm:reminders-updated"));
+            return;
+          }
           const detail = { transcript, data };
           try { sessionStorage.setItem("mm_voice_draft", JSON.stringify(detail)); } catch {}
           if (pathname !== "/transactions/new") router.push("/transactions/new");
