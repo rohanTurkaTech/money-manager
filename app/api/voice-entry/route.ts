@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { TransactionModel } from "@/models/Transaction";
+import ReminderItem from "@/models/ReminderItem";
 import AuditLog from "@/models/AuditLog";
 import { getAuthSession } from "@/lib/auth";
 import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
@@ -178,6 +179,10 @@ export async function POST(req: Request) {
       )
       .join("\n");
 
+    const pendingReminders = await ReminderItem.find({ workspaceId: session.workspaceId, status: "pending" }).sort({ dueDate: 1 }).limit(15).lean();
+    const remindersListText = pendingReminders.length > 0
+      ? pendingReminders.map((r: any, i: number) => `${i + 1}. [${String(r.type).toUpperCase()}] "${r.title}"${r.partyName ? " (" + r.partyName + ")" : ""} | ₹${r.amount || 0} | due="${r.dueDate}"`).join("\n")
+      : "None";
     const expenseTree = JSON.stringify(DEFAULT_CATEGORY_TREE.expense);
     const incomeTree = JSON.stringify(DEFAULT_CATEGORY_TREE.income);
 
@@ -213,6 +218,9 @@ PRE-COMPUTED EXACT WORKSPACE TOTALS (Use these exact numbers for Q&A):
 Retrieved Semantic Context (Vector Search Top Matches — prioritize for Q&A):
 ${ragSummary}
 
+Pending Reminders & Dues (Isolated from main transactions until marked Done):
+${remindersListText}
+
 Recent Database Entries (Item #1 is newest):
 ${recentSummary || "None"}
 
@@ -239,7 +247,8 @@ DECISION RULES:
    - "confirm_delete": Check Role first! If employee/guest, set action="answer" and refuse politely. If admin/manager, find matching entry id, set action="confirm_delete", targetId, and ask: "Kya aap sach mein [amount] rupaye wali [title] entry delete karna chahte hain? Haan ya Nahi bolein."
    - "edit_existing": Edit an ALREADY SAVED entry (enforce role & ownership!).
    - "fill_form": NEVER guess missing fields! Check ALL 5 items across user speech + Current Unsaved Form Draft: (a) amount > 0, (b) clear description, (c) explicit date resolved to YYYY-MM-DD, (d) explicit paymentMode (UPI, Cash, Card, Bank), (e) valid category. Put any missing field name in missingFields, fill partial known fields, and ask ONLY for the missing item(s) in feminine Hinglish/English! ONLY when missingFields is empty, ask final confirmation.
-   - "navigate": Open "/", "/members", "/analytics", or "/audit-logs" (enforce role access!).
+   - "add_reminder": When user says money WILL come in future ("Amit se 5000 aayenge", "Rahul se paise aane hain"), money TO PAY later ("bijli bill 2000 dena hai", "rent pay karna hai"), or sets a reminder ("reminder laga do"), set confirmDecision="none", action="add_reminder", type="income" (for receive) or "expense" (for pay), amount, date="YYYY-MM-DD", description="Title (PartyName)", missingFields=[], and spokenReply="Ji sir! Reminders & Dues mein add kar diya hai (₹[amount], due [date]).". Do NOT ask for paymentMode or confirmation for add_reminder!
+   - "navigate": Open "/", "/reminders", "/members", "/analytics", or "/audit-logs" (enforce role access!).
    - "answer": Answer Q&A using PRE-COMPUTED EXACT WORKSPACE TOTALS and Recent Database Entries.`;
 
     const gptRes = await fetch(`https://${host}/v1/chat/completions`, {
@@ -263,7 +272,7 @@ DECISION RULES:
                 confirmDecision: { type: "string", enum: ["yes", "no", "modify", "none"] },
                 action: {
                   type: "string",
-                  enum: ["fill_form", "save_now", "edit_existing", "confirm_delete", "delete_now", "navigate", "answer"],
+                  enum: ["fill_form", "save_now", "add_reminder", "edit_existing", "confirm_delete", "delete_now", "navigate", "answer"],
                 },
                 targetId: { type: "string" },
                 navigateTo: { type: "string" },
@@ -353,6 +362,30 @@ DECISION RULES:
           afterData: `${created.title} • ₹${created.amount} • ${created.category} • ${created.paymentMode}`,
           actorName: session.name,
           actorRole: session.role,
+        });
+        dbChanged = true;
+      }
+    }
+
+    if (result.action === "add_reminder" && result.description) {
+      if (session.role === "guest") {
+        result.spokenReply = "Sorry sir, Guest role mein reminders add karne ki permission nahi hai.";
+      } else {
+        const cleanDate = (result.date || "").trim();
+        const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(cleanDate) ? cleanDate : today.iso;
+        const rType = result.type === "income" ? "receive" : Number(result.amount) > 0 ? "pay" : "reminder";
+        await ReminderItem.create({
+          workspaceId: session.workspaceId,
+          type: rType,
+          title: result.description.trim(),
+          partyName: "",
+          amount: Math.max(0, Number(result.amount) || 0),
+          category: result.category?.trim() || (rType === "receive" ? "Client Payments" : "Bills & Utilities"),
+          paymentMode: result.paymentMode?.trim() || "UPI",
+          dueDate,
+          repeat: "none",
+          status: "pending",
+          createdByName: session.name,
         });
         dbChanged = true;
       }
