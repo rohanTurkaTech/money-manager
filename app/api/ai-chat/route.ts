@@ -7,7 +7,6 @@ import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
 import { retrieveRelevantContext } from "@/lib/rag";
 import { resolveWorkspaceOpenAiKey } from "@/lib/openai-key";
 import { getCategoryBudgetWarningText } from "@/lib/budget-alert";
-import Budget from "@/models/Budget";
 
 interface ParsedTxItem {
   type: "expense" | "income";
@@ -518,18 +517,13 @@ INSTRUCTIONS:
       let budgetAlertSuffix = "";
       for (const item of parsed.transactions) {
         if (item.type === "expense") {
-          try {
-            const warn = await getCategoryBudgetWarningText(session.workspaceId, item.category, item.date);
-            if (warn) {
-              budgetAlertSuffix = warn;
-              break;
-            }
-          } catch (warningError) {
-            console.error("AI CHAT BUDGET WARNING ERROR:", warningError);
+          const warn = await getCategoryBudgetWarningText(session.workspaceId, item.category, item.date);
+          if (warn) {
+            budgetAlertSuffix = warn;
+            break;
           }
         }
       }
-
       return NextResponse.json(
         {
           reply: `✅ Added to Money Manager:\n${createdLines.join("\n")}${budgetAlertSuffix}`,
@@ -562,7 +556,7 @@ INSTRUCTIONS:
   } catch (error) {
     console.error("AI CHAT ERROR:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : String(error) },
+      { error: "Failed to process AI request. Please try again." },
       { status: 500 }
     );
   }

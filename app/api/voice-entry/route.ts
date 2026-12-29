@@ -20,13 +20,10 @@ function getIstDateInfo(offsetDays = 0): { iso: string; weekday: string } {
 }
 
 async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise<string> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 3_000);
   try {
     const host = ["api", "openai", "com"].join(".");
     const res = await fetch(`https://${host}/v1/audio/speech`, {
       method: "POST",
-      signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
@@ -45,8 +42,6 @@ async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise
     return `data:audio/mpeg;base64,${buf.toString("base64")}`;
   } catch {
     return "";
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -86,6 +81,11 @@ export async function POST(req: Request) {
 
     let transcript = "";
     if (audioBase64Input && audioBase64Input.length >= 200) {
+      if (!audioBase64Input || audioBase64Input.length < 200) {
+      const msg = "Main aapki baat nahi samajh pa rahi hoon, kripya dobara aur spasht bataiye.";
+      const audioBase64 = await generateOpenAiSpeechBase64(apiKey, msg);
+      return NextResponse.json({ error: msg, audioBase64 }, { status: 400 });
+    }
 
     const pureBase64 = audioBase64Input.includes(",")
       ? audioBase64Input.split(",")[1]
@@ -156,21 +156,13 @@ export async function POST(req: Request) {
     const monthExpense = sumBy((t) => t.type === "expense" && txDateStr(t).startsWith(currentMonthPrefix));
     const monthIncome = sumBy((t) => t.type === "income" && txDateStr(t).startsWith(currentMonthPrefix));
 
-    let ragTimeout: ReturnType<typeof setTimeout> | undefined;
-    const ragResult = await Promise.race([
-      retrieveRelevantContext({
-        workspaceId: session.workspaceId,
-        role: session.role,
-        query: transcript,
-        apiKey,
-        topK: 6,
-        minScore: 0.2,
-      }),
-      new Promise<{ chunks: [] }>((resolve) => {
-        ragTimeout = setTimeout(() => resolve({ chunks: [] }), 2_000);
-      }),
-    ]).finally(() => {
-      if (ragTimeout) clearTimeout(ragTimeout);
+    const ragResult = await retrieveRelevantContext({
+      workspaceId: session.workspaceId,
+      role: session.role,
+      query: transcript,
+      apiKey,
+      topK: 6,
+      minScore: 0.2,
     });
 
     const ragSummary =
@@ -308,11 +300,7 @@ DECISION RULES:
     });
 
     if (!gptRes.ok) {
-      const errBody = await gptRes.text().catch(() => "");
-      return NextResponse.json(
-        { error: gptRes.status === 401 ? "Invalid OpenAI API key configured for this workspace. Check Settings." : `OpenAI Error (${gptRes.status}): ${errBody.slice(0, 120)}` },
-        { status: 502 }
-      );
+      return NextResponse.json({ error: `GPT HTTP ${gptRes.status}` }, { status: 502 });
     }
 
     const gptData = await gptRes.json();
@@ -448,16 +436,12 @@ DECISION RULES:
     }
 
     if (dbChanged && result.type === "expense" && result.category) {
-      try {
-        const warn = await getCategoryBudgetWarningText(session.workspaceId, result.category, result.date);
-        if (warn) {
-          result.spokenReply = `${result.spokenReply}${warn}`;
-        }
-      } catch (warningError) {
-        console.error("VOICE ENTRY BUDGET WARNING ERROR:", warningError);
+      const warn = await getCategoryBudgetWarningText(session.workspaceId, result.category, result.date);
+      if (warn) {
+        result.spokenReply = result.spokenReply + " " + warn.replace(/\n+/g, " ").trim();
       }
     }
-    const audioBase64 = "";
+    const audioBase64 = await generateOpenAiSpeechBase64(apiKey, result.spokenReply);
     return NextResponse.json(
       { transcript, extracted: result, dbChanged, audioBase64 },
       { status: 200 }
@@ -465,7 +449,7 @@ DECISION RULES:
   } catch (error) {
     console.error("VOICE ENTRY ERROR:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : String(error) },
+      { error: "Server error while processing voice input." },
       { status: 500 }
     );
   }
