@@ -15,11 +15,15 @@ export async function getCategoryBudgetWarningText(
         : new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 7);
 
     const wsObjectId = new mongoose.Types.ObjectId(workspaceId);
-    const budget = await Budget.findOne({
+    const allMonthBudgets = await Budget.find({
       workspaceId: wsObjectId,
       month,
-      category: { $regex: new RegExp(`^${category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
     }).lean();
+
+    const targetLower = category.trim().toLowerCase();
+    const budget = (allMonthBudgets as Array<{ category: string; monthlyLimit: number }>).find(
+      (b) => String(b.category || "").trim().toLowerCase() === targetLower
+    );
 
     if (!budget) return "";
 
@@ -32,18 +36,18 @@ export async function getCategoryBudgetWarningText(
     const expenses = await TransactionModel.find({
       userId: wsObjectId,
       type: "expense",
-      category: (budget as { category: string }).category,
+      category: budget.category,
       date: { $gte: startDate, $lt: endDate },
     });
 
     const spent = expenses.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
-    const limit = Number((budget as { monthlyLimit: number }).monthlyLimit) || 0;
+    const limit = Number(budget.monthlyLimit) || 0;
     if (limit <= 0) return "";
 
     const percent = Math.round((spent / limit) * 100);
     const spentFmt = `₹${spent.toLocaleString("en-IN")}`;
     const limitFmt = `₹${limit.toLocaleString("en-IN")}`;
-    const catName = (budget as { category: string }).category;
+    const catName = budget.category;
 
     if (percent >= 100) {
       return `\n\n🚨 Overspend Alert: ${catName} has exceeded its monthly budget at ${percent}% (${spentFmt} / ${limitFmt}).`;
