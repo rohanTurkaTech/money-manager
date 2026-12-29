@@ -20,10 +20,13 @@ function getIstDateInfo(offsetDays = 0): { iso: string; weekday: string } {
 }
 
 async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise<string> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
   try {
     const host = ["api", "openai", "com"].join(".");
     const res = await fetch(`https://${host}/v1/audio/speech`, {
       method: "POST",
+      signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
@@ -42,6 +45,8 @@ async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise
     return `data:audio/mpeg;base64,${buf.toString("base64")}`;
   } catch {
     return "";
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -156,13 +161,21 @@ export async function POST(req: Request) {
     const monthExpense = sumBy((t) => t.type === "expense" && txDateStr(t).startsWith(currentMonthPrefix));
     const monthIncome = sumBy((t) => t.type === "income" && txDateStr(t).startsWith(currentMonthPrefix));
 
-    const ragResult = await retrieveRelevantContext({
-      workspaceId: session.workspaceId,
-      role: session.role,
-      query: transcript,
-      apiKey,
-      topK: 6,
-      minScore: 0.2,
+    let ragTimeout: ReturnType<typeof setTimeout> | undefined;
+    const ragResult = await Promise.race([
+      retrieveRelevantContext({
+        workspaceId: session.workspaceId,
+        role: session.role,
+        query: transcript,
+        apiKey,
+        topK: 6,
+        minScore: 0.2,
+      }),
+      new Promise<{ chunks: [] }>((resolve) => {
+        ragTimeout = setTimeout(() => resolve({ chunks: [] }), 2_000);
+      }),
+    ]).finally(() => {
+      if (ragTimeout) clearTimeout(ragTimeout);
     });
 
     const ragSummary =
@@ -436,9 +449,13 @@ DECISION RULES:
     }
 
     if (dbChanged && result.type === "expense" && result.category) {
-      const warn = await getCategoryBudgetWarningText(session.workspaceId, result.category, result.date);
-      if (warn) {
-        result.spokenReply = `${result.spokenReply}${warn}`;
+      try {
+        const warn = await getCategoryBudgetWarningText(session.workspaceId, result.category, result.date);
+        if (warn) {
+          result.spokenReply = `${result.spokenReply}${warn}`;
+        }
+      } catch (warningError) {
+        console.error("VOICE ENTRY BUDGET WARNING ERROR:", warningError);
       }
     }
     const audioBase64 = await generateOpenAiSpeechBase64(apiKey, result.spokenReply);
@@ -449,7 +466,7 @@ DECISION RULES:
   } catch (error) {
     console.error("VOICE ENTRY ERROR:", error);
     return NextResponse.json(
-      { error: "Server error while processing voice input." },
+      { error: error instanceof Error ? error.message : String(error) },
       { status: 500 }
     );
   }

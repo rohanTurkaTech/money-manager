@@ -155,14 +155,18 @@ export default function VoiceTransactionButton({
     async (text: string, preloadedBase64?: string, nextAction?: () => void) => {
       setStatusBanner(text);
       setPhase("speaking");
+      let proceeded = false;
       const proceed = () => {
+        if (proceeded) return;
+        proceeded = true;
         if (nextAction && activeRef.current) nextAction();
         else if (!activeRef.current) setPhase("idle");
       };
 
       const isGreeting = text === GREETING_TEXT;
+      const hasPreloadedAudio = preloadedBase64 !== undefined;
       let audioSrc = preloadedBase64 || (isGreeting ? greetingCacheRef.current : "");
-      if (!audioSrc) {
+      if (!audioSrc && !hasPreloadedAudio && isGreeting) {
         try {
           const res = await fetch("/api/voice-entry", {
             method: "POST",
@@ -185,14 +189,17 @@ export default function VoiceTransactionButton({
         audio.src = audioSrc;
         audio.volume = 1;
         audio.onended = proceed;
-        audio.onerror = () => setTimeout(proceed, 1800);
+        audio.onerror = proceed;
         try {
           await audio.play();
           return;
-        } catch {}
+        } catch {
+          proceed();
+          return;
+        }
       }
 
-      setTimeout(proceed, 2000);
+      proceed();
     },
     []
   );
@@ -508,7 +515,7 @@ export default function VoiceTransactionButton({
     pendingDeleteIdRef.current = "";
     historyRef.current = [];
     onConversationMessage?.({ assistantText: GREETING_TEXT });
-    playAudioAndThen(GREETING_TEXT, greetingCacheRef.current, listenWithAutoStop);
+    playAudioAndThen(GREETING_TEXT, undefined, listenWithAutoStop);
   }, [disabled, onConversationMessage, playAudioAndThen, listenWithAutoStop]);
 
   const handleToggleAssistant = () => {

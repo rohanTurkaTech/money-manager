@@ -518,10 +518,14 @@ INSTRUCTIONS:
       let budgetAlertSuffix = "";
       for (const item of parsed.transactions) {
         if (item.type === "expense") {
-          const warn = await getCategoryBudgetWarningText(session.workspaceId, item.category, item.date);
-          if (warn) {
-            budgetAlertSuffix = warn;
-            break;
+          try {
+            const warn = await getCategoryBudgetWarningText(session.workspaceId, item.category, item.date);
+            if (warn) {
+              budgetAlertSuffix = warn;
+              break;
+            }
+          } catch (warningError) {
+            console.error("AI CHAT BUDGET WARNING ERROR:", warningError);
           }
         }
       }
@@ -558,7 +562,7 @@ INSTRUCTIONS:
   } catch (error) {
     console.error("AI CHAT ERROR:", error);
     return NextResponse.json(
-      { error: "Failed to process AI request. Please try again." },
+      { error: error instanceof Error ? error.message : String(error) },
       { status: 500 }
     );
   }

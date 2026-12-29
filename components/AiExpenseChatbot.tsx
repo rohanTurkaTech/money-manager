@@ -50,6 +50,18 @@ export default function AiExpenseChatbot({
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  const speakWithBrowser = (text: string) => {
+    if (!("speechSynthesis" in window)) return;
+    try {
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "en-IN";
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    } catch {
+      // The text reply remains visible if browser speech is unavailable.
+    }
+  };
+
   const speakReply = async (replyText: string) => {
     if (!voiceEnabled || !replyText.trim()) return;
     try {
@@ -66,9 +78,13 @@ export default function AiExpenseChatbot({
       if (json?.audioBase64) {
         const audio = new Audio(json.audioBase64);
         audioRef.current = audio;
-        audio.play().catch(() => {});
+        audio.play().catch(() => speakWithBrowser(replyText));
+      } else {
+        speakWithBrowser(replyText);
       }
-    } catch {}
+    } catch {
+      speakWithBrowser(replyText);
+    }
   };
 
   const sendMessage = async (messageText: string) => {
@@ -124,6 +140,7 @@ export default function AiExpenseChatbot({
 
   const closeAssistant = useCallback(() => {
     window.dispatchEvent(new Event("mm:stop-voice-assistant"));
+    window.speechSynthesis?.cancel();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
@@ -153,6 +170,7 @@ export default function AiExpenseChatbot({
         setOpen((prev) => {
           if (prev) {
             window.dispatchEvent(new Event("mm:stop-voice-assistant"));
+            window.speechSynthesis?.cancel();
             if (audioRef.current) {
               audioRef.current.pause();
               audioRef.current = null;
@@ -181,7 +199,10 @@ export default function AiExpenseChatbot({
     };
   }, [closeAssistant]);
 
-  useEffect(() => () => audioRef.current?.pause(), []);
+  useEffect(() => () => {
+    audioRef.current?.pause();
+    window.speechSynthesis?.cancel();
+  }, []);
 
   const handleSend = (event: React.FormEvent) => {
     event.preventDefault();
@@ -218,9 +239,12 @@ export default function AiExpenseChatbot({
               onClick={() => {
                 const next = !voiceEnabled;
                 setVoiceEnabled(next);
-                if (!next && audioRef.current) {
-                  audioRef.current.pause();
-                  audioRef.current = null;
+                if (!next) {
+                  window.speechSynthesis?.cancel();
+                  if (audioRef.current) {
+                    audioRef.current.pause();
+                    audioRef.current = null;
+                  }
                 }
               }}
               className="text-xs font-semibold px-2 py-1 rounded-lg bg-teal-800/70 hover:bg-teal-800 cursor-pointer"
