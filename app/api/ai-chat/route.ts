@@ -6,6 +6,7 @@ import { getAuthSession } from "@/lib/auth";
 import { DEFAULT_CATEGORY_TREE } from "@/lib/categories";
 import { retrieveRelevantContext } from "@/lib/rag";
 import { resolveWorkspaceOpenAiKey } from "@/lib/openai-key";
+import Budget from "@/models/Budget";
 
 interface ParsedTxItem {
   type: "expense" | "income";

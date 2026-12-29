@@ -1,5 +1,6 @@
 "use client";
 import CsvImportModal from "@/components/CsvImportModal";
+import { BudgetPlannerCard } from "@/components/BudgetPlannerCard";
 import type { VoiceExtractedData } from "@/components/VoiceTransactionButton";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
@@ -956,6 +957,7 @@ export function TransactionsWorkspace({
           )}
 
           {view === "dashboard" && <>
+            <BudgetPlannerCard refreshTrigger={transactions.length} />
           <section className="grid gap-4 md:grid-cols-3">
             {[
               { label: "Total balance", amount: totalBalance, caption: "Available net funds", values: monthlyCashflow.map((month) => month.income - month.expense), trend: trendLabel(currentMonth.income - currentMonth.expense, previousMonth.income - previousMonth.expense), positive: currentMonth.income - currentMonth.expense >= previousMonth.income - previousMonth.expense, tone: "#0F6E61" },
