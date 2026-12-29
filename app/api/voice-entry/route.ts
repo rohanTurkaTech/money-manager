@@ -313,7 +313,11 @@ DECISION RULES:
     });
 
     if (!gptRes.ok) {
-      return NextResponse.json({ error: `GPT HTTP ${gptRes.status}` }, { status: 502 });
+      const errBody = await gptRes.text().catch(() => "");
+      return NextResponse.json(
+        { error: gptRes.status === 401 ? "Invalid OpenAI API key configured for this workspace. Check Settings." : `OpenAI Error (${gptRes.status}): ${errBody.slice(0, 120)}` },
+        { status: 502 }
+      );
     }
 
     const gptData = await gptRes.json();
