@@ -353,7 +353,13 @@ export default function AppChrome({ children }: { children: ReactNode }) {
         onTransactionAdded={() => window.dispatchEvent(new Event("mm:transactions-refresh"))}
         onVoiceExtracted={(transcript, data: VoiceExtractedData) => {
           const act = String((data as { action?: string })?.action || "");
-          if (act === "add_reminder") {
+          const replyLower = String((data as { spokenReply?: string })?.spokenReply || "").toLowerCase();
+          const isReminderFlow =
+            act === "add_reminder" ||
+            replyLower.includes("reminder") ||
+            replyLower.includes("kisko deni") ||
+            replyLower.includes("kahan se aayeg");
+          if (isReminderFlow) {
             if (pathname !== "/reminders") router.push("/reminders");
             window.dispatchEvent(new CustomEvent("mm:reminders-updated"));
             return;

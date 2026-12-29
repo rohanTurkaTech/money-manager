@@ -23,7 +23,10 @@ function getIstDateInfo(offsetDays = 0): { iso: string; weekday: string } {
 async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise<string> {
   try {
     const host = ["api", "openai", "com"].join(".");
+    const ttsCtrl = new AbortController();
+    const ttsTimer = setTimeout(() => ttsCtrl.abort(), 3500);
     const res = await fetch(`https://${host}/v1/audio/speech`, {
+      signal: ttsCtrl.signal,
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -38,6 +41,7 @@ async function generateOpenAiSpeechBase64(apiKey: string, text: string): Promise
           "Speak in a light, youthful, energetic young Indian girl voice (around 19-20 years old) with a naturally higher, sweet, cheerful vocal tone—not a mature woman. Keep the speech fluid, smooth, and effortless with natural Indian Hindi/Hinglish pronunciation and zero awkward pauses.",
       }),
     });
+    clearTimeout(ttsTimer);
     if (!res.ok) return "";
     const buf = Buffer.from(await res.arrayBuffer());
     return `data:audio/mpeg;base64,${buf.toString("base64")}`;
