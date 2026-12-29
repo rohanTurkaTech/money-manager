@@ -354,8 +354,14 @@ export default function AppChrome({ children }: { children: ReactNode }) {
         onVoiceExtracted={(transcript, data: VoiceExtractedData) => {
           const act = String((data as { action?: string })?.action || "");
           const replyLower = String((data as { spokenReply?: string })?.spokenReply || "").toLowerCase();
+          const txLower = String(transcript || "").toLowerCase();
+          const todayIso = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().split("T")[0];
+          const itemDate = Array.isArray((data as any)?.items) && (data as any).items[0]?.date ? String((data as any).items[0].date) : "";
+          const isFutureDate = /^\d{4}-\d{2}-\d{2}$/.test(itemDate) && itemDate > todayIso;
           const isReminderFlow =
             act === "add_reminder" ||
+            isFutureDate ||
+            /(aayeg|aane hain|deni hai|dena hai|karni hai|karna hai|kharch hoga|reminder|future)/i.test(txLower) ||
             replyLower.includes("reminder") ||
             replyLower.includes("kisko deni") ||
             replyLower.includes("kahan se aayeg");
