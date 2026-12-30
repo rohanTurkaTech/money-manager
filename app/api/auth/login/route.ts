@@ -25,14 +25,7 @@ export async function POST(req: Request) {
           ? targetUser.workspaceId || targetUser._id
           : (fallbackAdmin as any)?.workspaceId || (fallbackAdmin as any)?._id;
         if (wsId) {
-          await AuditLog.create({
-            workspaceId: wsId,
-            action: "AUTH",
-            summary: `Failed login attempt (${reason}) — ${attemptedEmail}`,
-            actorName: targetUser ? targetUser.name : `Attempted (${attemptedEmail})`,
-            actorRole: targetUser ? targetUser.role || "visitor" : "visitor",
-            visitorId: cleanVisitorId,
-          });
+          await AuditLog.create({ workspaceId: user.workspaceId || user._id, action: "AUTH", summary: `User signed in (${isReturningDevice ? "Returning device" : "New/unrecognized device"})`, actorName: user.name, actorRole: user.role || "admin", visitorId: cleanVisitorId }).catch(() => {});
         }
       } catch {}
     };
@@ -129,16 +122,7 @@ export async function POST(req: Request) {
       visitorId: cleanVisitorId,
     });
 
-    const syncedClerk = await ensureClerkUser({
-      email: user.email,
-      name: user.name,
-      role: user.role || "admin",
-      workspaceId: (user.workspaceId || user._id).toString(),
-    });
-    if (syncedClerk && user.clerkId !== syncedClerk.id) {
-      user.clerkId = syncedClerk.id;
-      await user.save();
-    }
+    try { const syncedClerk = await ensureClerkUser({ email: user.email, name: user.name, role: user.role || "admin", workspaceId: (user.workspaceId || user._id).toString() }); if (syncedClerk && user.clerkId !== syncedClerk.id) { user.clerkId = syncedClerk.id; await user.save(); } } catch {}
 
     const token = jwt.sign(
       { userId: user._id, role: user.role || "admin", workspaceId: user.workspaceId || user._id },

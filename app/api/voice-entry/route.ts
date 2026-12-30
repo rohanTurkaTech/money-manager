@@ -96,7 +96,8 @@ export async function POST(req: Request) {
       ? audioBase64Input.split(",")[1]
       : audioBase64Input;
     const audioBuffer = Buffer.from(pureBase64, "base64");
-    const fileForOpenAi = new File([audioBuffer], "voice-entry.webm", { type: mimeType });
+    const ext = mimeType.includes("mp4") || mimeType.includes("m4a") ? "m4a" : "webm";
+    const fileForOpenAi = new File([audioBuffer], `voice-entry.${ext}`, { type: mimeType });
 
     const whisperForm = new FormData();
     whisperForm.append("file", fileForOpenAi);
