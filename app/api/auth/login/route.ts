@@ -45,7 +45,7 @@ export async function POST(req: Request) {
 
     await connectDB();
     const cleanEmail = email.toLowerCase().trim();
-    const clerkRecord = await findClerkUserByEmail(cleanEmail);
+    let clerkRecord: any = null; try { clerkRecord = await findClerkUserByEmail(cleanEmail); } catch {}
     if (clerkRecord && (clerkRecord.banned || clerkRecord.locked)) {
       await logFailedLogin("banned/suspended account blocked");
       return NextResponse.json(
